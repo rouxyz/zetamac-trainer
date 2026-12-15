@@ -1,0 +1,182 @@
+// Settings: theme, game feedback, adaptive challenge, backup/restore, resets,
+// storage status and install instructions.
+
+import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, kvAll } from "../../data/db";
+import { makeBackup, parseBackup } from "../../data/backup";
+import { chips, h, mount, toast } from "../dom";
+import { APP_VERSION, type Challenge, DEFAULT_SETTINGS, invalidate, loadSettings, saveSettings, store, type Theme } from "../store";
+import { checkForUpdate } from "../sw-client";
+
+export function renderSettings(root: HTMLElement): void {
+	const st = store.settings;
+	const redraw = () => renderSettings(root);
+	const set = async (fn: () => void) => {
+		fn();
+		await saveSettings();
+		redraw();
+	};
+	const storageInfo = h("p", { class: "small muted" }, "Checking storage…");
+	void describeStorage().then((t) => (storageInfo.textContent = t));
+	const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+
+	mount(
+		root,
+		h("h1", null, "Settings"),
+		h("h2", null, "Appearance"),
+		chips<Theme>(
+			[
+				{ value: "dark", label: "Dark" },
+				{ value: "light", label: "Light" },
+				{ value: "system", label: "System" },
+			],
+			st.theme,
+			(v) => void set(() => (st.theme = v)),
+		),
+		h("h2", null, "During a game"),
+		toggle("Highlight wrong answers in red", st.highlightWrong, (v) => void set(() => (st.highlightWrong = v))),
+		toggle("Show the answer after 2 wrong tries", st.revealAfter > 0, (v) => void set(() => (st.revealAfter = v ? 2 : 0))),
+		h("p", { class: "small muted" }, "Answers are checked as you type, like Zetamac: a correct answer moves on instantly, so the keypad never needs a return key."),
+		h("h2", null, "Adaptive challenge"),
+		chips<Challenge>(
+			[
+				{ value: "gentle", label: "Gentle" },
+				{ value: "standard", label: "Standard" },
+				{ value: "hard", label: "Hard" },
+			],
+			st.challenge,
+			(v) => void set(() => (st.challenge = v)),
+		),
+		h("p", { class: "small muted" }, "Shifts how hard adaptive questions are relative to your ratings. Standard aims for roughly 80% fast-correct answers on focus skills."),
+		h("h2", null, "Your data"),
+		h("p", { class: "small muted" }, "Everything stays on this device. Nothing is sent anywhere. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate)."),
+		h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: exportData }, "Export JSON"), importButton(false), importButton(true)),
+		storageInfo,
+		h("h2", null, "Reset"),
+		h(
+			"div",
+			{ class: "row" },
+			h(
+				"button",
+				{
+					class: "btn danger",
+					type: "button",
+					onclick: async () => {
+						if (!confirm("Delete all games and statistics? Settings are kept. Export first if you may want them back.")) return;
+						await clearHistory();
+						invalidate();
+						store.plan = null;
+						toast("Statistics reset");
+					},
+				},
+				"Reset statistics",
+			),
+			h(
+				"button",
+				{
+					class: "btn danger",
+					type: "button",
+					onclick: async () => {
+						if (!confirm("Erase everything, including settings? This cannot be undone.")) return;
+						await clearAll();
+						invalidate();
+						store.settings = structuredClone(DEFAULT_SETTINGS);
+						store.plan = null;
+						await loadSettings();
+						toast("App reset");
+						redraw();
+					},
+				},
+				"Reset app",
+			),
+		),
+		h("h2", null, "Install on iPhone"),
+		standalone
+			? h("p", { class: "small muted" }, "Running as a Home Screen app.")
+			: h(
+					"ol",
+					{ class: "small", style: "padding-left:18px;line-height:1.6" },
+					h("li", null, "Open this page in Safari."),
+					h("li", null, "Tap the Share button, then “Add to Home Screen”."),
+					h("li", null, "Open Zetadrill from the Home Screen. It works offline from then on."),
+				),
+		h("h2", null, "About"),
+		h("p", { class: "small muted" }, `Version ${APP_VERSION}. Inspired by Zetamac; independent and not affiliated with it.`),
+		h("button", { class: "btn small", type: "button", onclick: () => void checkForUpdate(true) }, "Check for update"),
+	);
+}
+
+function toggle(label: string, value: boolean, onChange: (v: boolean) => void): HTMLElement {
+	return h(
+		"label",
+		{ class: "field" },
+		h("span", null, label),
+		h("input", { type: "checkbox", class: "switch", checked: value, onchange: (e: Event) => onChange((e.target as HTMLInputElement).checked) }),
+	);
+}
+
+async function describeStorage(): Promise<string> {
+	try {
+		const persisted = navigator.storage?.persisted ? await navigator.storage.persisted() : false;
+		const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
+		const used = est?.usage !== undefined ? `${(est.usage / 1024 / 1024).toFixed(1)} MB used` : "usage unknown";
+		return `Storage: ${used}; ${persisted ? "persistent (protected from automatic clean-up)" : "not marked persistent (the browser may clear it under storage pressure; Home Screen apps are exempt from Safari's 7-day rule)"}.`;
+	} catch {
+		return "Storage status unavailable.";
+	}
+}
+
+async function exportData(): Promise<void> {
+	const backup = makeBackup(await allSessions(), await allQuestions(), await kvAll(), APP_VERSION);
+	delete (backup.settings as Record<string, unknown>).draft;
+	const blob = new Blob([JSON.stringify(backup)], { type: "application/json" });
+	const name = `zetadrill-backup-${new Date().toISOString().slice(0, 10)}.json`;
+	const file = new File([blob], name, { type: "application/json" });
+	// iOS: the share sheet is the most reliable way to save a file ("Save to Files").
+	const nav = navigator as Navigator & { canShare?: (d: unknown) => boolean };
+	if (nav.canShare?.({ files: [file] })) {
+		try {
+			await navigator.share({ files: [file], title: name });
+			return;
+		} catch (e) {
+			if ((e as Error).name === "AbortError") return;
+		}
+	}
+	const url = URL.createObjectURL(blob);
+	const a = h("a", { href: url, download: name });
+	document.body.append(a);
+	a.click();
+	a.remove();
+	setTimeout(() => URL.revokeObjectURL(url), 10_000);
+	toast(`Exported ${backup.sessions.length} sessions`);
+}
+
+function importButton(replace: boolean): HTMLElement {
+	const input = h("input", { type: "file", accept: "application/json,.json", hidden: true });
+	input.addEventListener("change", async () => {
+		const f = input.files?.[0];
+		if (!f) return;
+		const r = parseBackup(await f.text());
+		input.value = "";
+		if (!r.ok) {
+			alert(`Import failed: ${r.error}\nNothing was changed.`);
+			return;
+		}
+		const msg = replace
+			? `Replace ALL current data with ${r.sessions.length} sessions from this backup?`
+			: `Merge ${r.sessions.length} sessions from this backup into your data? Sessions already present are kept once.`;
+		if (!confirm(msg)) return;
+		const settings = { ...r.settings };
+		delete settings.draft;
+		await bulkPut(r.sessions, r.questions, replace ? settings : null, replace);
+		invalidate();
+		store.plan = null;
+		if (replace) await loadSettings();
+		toast(`Imported ${r.sessions.length} sessions`);
+	});
+	return h(
+		"span",
+		null,
+		input,
+		h("button", { class: "btn", type: "button", onclick: () => input.click() }, replace ? "Restore (replace)" : "Import (merge)"),
+	);
+}

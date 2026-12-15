@@ -1,0 +1,329 @@
+// Game controller: binds the pure Game state machine to the static game layer
+// in index.html. Everything up to input.focus() runs synchronously inside the
+// tap that starts the game; iOS only opens the keyboard from a user gesture.
+
+import { Game } from "../core/game";
+import { NORMAL, seeded, standardSource } from "../core/generate";
+import type { GameSettings, Mode, Question, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
+import { kvSet, saveSession } from "../data/db";
+import { detectFatigue, fitSpeed } from "../engine/profile";
+import { Sampler } from "../engine/sampler";
+import { APP_VERSION, challengeShift, invalidate, store } from "./store";
+
+export interface GameConfig {
+	mode: Mode;
+	label: string;
+	durationSec: number | null;
+	questionLimit: number | null;
+	settings: GameSettings | null;
+	plan: SessionPlan | null;
+	negatives: boolean;
+}
+
+export interface Finished {
+	session: SessionRecord;
+	records: QuestionRecord[];
+	saved: Promise<boolean>;
+	config: GameConfig;
+}
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+
+let onFinish: (f: Finished) => void = () => {};
+export function setFinishHandler(fn: (f: Finished) => void): void {
+	onFinish = fn;
+}
+
+let current: { game: Game; config: GameConfig; sampler: Sampler | null; raf: number } | null = null;
+let wired = false;
+
+function uuid(): string {
+	return typeof crypto.randomUUID === "function"
+		? crypto.randomUUID()
+		: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function standardConfig(settings: GameSettings, label: string, mode: Mode = "standard"): GameConfig {
+	return {
+		mode,
+		label,
+		durationSec: settings.durationSec,
+		questionLimit: null,
+		settings,
+		plan: null,
+		negatives: settings.negatives,
+	};
+}
+
+export function planConfig(plan: SessionPlan, mode: Mode): GameConfig {
+	if (plan.kind === "calibration") return { ...standardConfig(NORMAL, "Normal · 120 s"), plan };
+	const shift = challengeShift(store.settings.challenge);
+	const p: SessionPlan = {
+		...plan,
+		targetScore: { start: plan.targetScore.start + shift, end: plan.targetScore.end + shift },
+	};
+	return {
+		mode,
+		label: p.title,
+		durationSec: p.durationSec,
+		questionLimit: p.questionCount,
+		settings: null,
+		plan: p,
+		negatives: p.components.some((c) => c.skill === "sub.negative"),
+	};
+}
+
+export function isPlaying(): boolean {
+	return current !== null;
+}
+
+/** Start a game. Must be called synchronously from a tap/click handler. */
+export function startGame(config: GameConfig): void {
+	wire();
+	if (current) return;
+	const el = $("#game");
+	const input = $<HTMLInputElement>(".g-input");
+	document.getElementById("overlay")!.hidden = true;
+	document.body.classList.add("playing");
+	el.hidden = false;
+	input.value = "";
+	input.classList.remove("wrong");
+	$(".g-hint").textContent = "";
+	$(".g-paused").hidden = true;
+	$(".g-sign").hidden = !config.negatives;
+	input.setAttribute("inputmode", "numeric");
+
+	const rng = seeded((Math.random() * 2 ** 32) >>> 0);
+	let next: (i: number) => Question;
+	let sampler: Sampler | null = null;
+	if (config.plan && config.plan.kind !== "calibration" && store.profile) {
+		sampler = new Sampler(config.plan, store.profile, rng);
+		next = (i) => sampler!.next(i);
+	} else {
+		const src = standardSource(config.settings ?? (store.settings.game as GameSettings), rng);
+		next = () => src();
+	}
+	const game = new Game({
+		sessionId: uuid(),
+		mode: config.mode,
+		adaptive: config.plan !== null,
+		durationMs: config.durationSec === null ? null : config.durationSec * 1000,
+		questionLimit: config.questionLimit,
+		next,
+		now: () => performance.now(),
+		wall: () => Date.now(),
+		revealAfter: store.settings.revealAfter,
+	});
+	current = { game, config, sampler, raf: 0 };
+	game.start();
+	renderQuestion();
+	renderStatus(true);
+	syncViewport();
+	input.focus({ preventScroll: true });
+	loop();
+}
+
+function renderQuestion(): void {
+	const c = current!;
+	$(".g-problem").textContent = c.game.question?.text ?? "";
+	// The question is on screen at the next paint; timing starts there.
+	requestAnimationFrame(() => current?.game.markVisible());
+}
+
+let lastStatus = "";
+function renderStatus(force = false): void {
+	const c = current!;
+	const g = c.game;
+	const time =
+		c.config.durationSec !== null
+			? `Time: ${g.secondsLeft()}`
+			: `Question: ${Math.min(g.score + 1, c.config.questionLimit ?? Infinity)}/${c.config.questionLimit}`;
+	const score = `Score: ${g.score}`;
+	const key = time + score;
+	if (!force && key === lastStatus) return;
+	lastStatus = key;
+	$(".g-time").textContent = time;
+	$(".g-score").textContent = score;
+}
+
+function loop(): void {
+	const c = current;
+	if (!c) return;
+	if (c.game.tick()) return end();
+	renderStatus();
+	c.raf = requestAnimationFrame(loop);
+}
+
+function onInput(): void {
+	const c = current;
+	if (!c) return;
+	const input = $<HTMLInputElement>(".g-input");
+	const before = c.game.records.length;
+	const res = c.game.input(input.value);
+	if (res.kind === "correct") {
+		const r = c.game.records[c.game.records.length - 1];
+		if (c.sampler && c.game.records.length > before) c.sampler.observe(r);
+		input.value = "";
+		input.classList.remove("wrong");
+		$(".g-hint").textContent = "";
+		if (c.game.state === "over") return end();
+		renderQuestion();
+		renderStatus();
+	} else if (res.kind === "wrong") {
+		if (store.settings.highlightWrong) input.classList.add("wrong");
+		if (res.reveal) $(".g-hint").textContent = `Answer: ${c.game.question?.answer}`;
+	} else if (res.kind === "pending") {
+		input.classList.remove("wrong");
+	}
+}
+
+function syncViewport(): void {
+	const vv = window.visualViewport;
+	const el = $("#game");
+	if (!vv || el.hidden) return;
+	el.style.height = `${vv.height}px`;
+	el.style.top = `${vv.offsetTop}px`;
+}
+
+function pause(): void {
+	const c = current;
+	if (!c || c.game.state !== "running") return;
+	c.game.pause();
+	cancelAnimationFrame(c.raf);
+	$(".g-paused").hidden = false;
+	// Keep what has been answered so far, in case iOS discards the page.
+	void kvSet("draft", draft(c.game, c.config)).catch(() => {});
+}
+
+function resume(): void {
+	const c = current;
+	if (!c || c.game.state !== "paused") return;
+	$(".g-paused").hidden = true;
+	c.game.resume();
+	$<HTMLInputElement>(".g-input").focus({ preventScroll: true });
+	loop();
+}
+
+function draft(game: Game, config: GameConfig): { session: SessionRecord; records: QuestionRecord[] } {
+	return { session: buildSession(game, config, true), records: [...game.records] };
+}
+
+function buildSession(game: Game, config: GameConfig, interrupted: boolean): SessionRecord {
+	const records = game.records;
+	const speed = store.profile && store.profile.speed.n >= 20 ? store.profile.speed : fitSpeed(records);
+	const attempted = records.length;
+	return {
+		id: game.opts.sessionId,
+		mode: config.mode,
+		startedAt: game.startedAt,
+		endedAt: game.endedAt || Date.now(),
+		durationSec: config.durationSec,
+		activeMs: Math.round(game.elapsedActiveMs()),
+		score: game.score,
+		attempted,
+		withErrors: records.filter((r) => r.wrong.length > 0).length,
+		wrongEntries: records.reduce((a, r) => a + r.wrong.length, 0),
+		interrupted: interrupted || game.interrupted,
+		fatigue: detectFatigue(records, speed),
+		settings: config.settings,
+		plan: config.plan,
+		label: config.label,
+		appVersion: APP_VERSION,
+	};
+}
+
+async function persist(session: SessionRecord, records: QuestionRecord[]): Promise<boolean> {
+	for (let attempt = 0; attempt < 3; attempt++) {
+		try {
+			await saveSession(session, records);
+			await kvSet("draft", null).catch(() => {});
+			invalidate();
+			return true;
+		} catch (e) {
+			console.error("save failed", e);
+			await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+		}
+	}
+	return false;
+}
+
+/** Quit (close button): ends the game; a game with answers is saved as interrupted. */
+function quit(): void {
+	const c = current;
+	if (!c) return;
+	c.game.finish();
+	if (c.game.records.length === 0) {
+		teardown();
+		void kvSet("draft", null).catch(() => {});
+		onFinish({ session: buildSession(c.game, c.config, true), records: [], saved: Promise.resolve(false), config: c.config });
+		return;
+	}
+	end(true);
+}
+
+function end(quitEarly = false): void {
+	const c = current;
+	if (!c) return;
+	if (c.game.state !== "over") c.game.finish();
+	const session = buildSession(c.game, c.config, quitEarly);
+	const records = [...c.game.records];
+	teardown();
+	const saved = persist(session, records);
+	onFinish({ session, records, saved, config: c.config });
+}
+
+function teardown(): void {
+	const c = current;
+	if (c) cancelAnimationFrame(c.raf);
+	current = null;
+	const input = $<HTMLInputElement>(".g-input");
+	input.blur();
+	$("#game").hidden = true;
+	document.body.classList.remove("playing");
+}
+
+function wire(): void {
+	if (wired) return;
+	wired = true;
+	const input = $<HTMLInputElement>(".g-input");
+	input.addEventListener("input", onInput);
+	input.addEventListener("keydown", (e) => {
+		if (e.key === "Enter") e.preventDefault();
+		if (e.key === "Escape") quit();
+	});
+	// Keep focus: tapping anywhere on the game screen re-focuses the field
+	// (inside the tap, so iOS reopens the keyboard if it was dismissed).
+	const gameEl = $("#game");
+	gameEl.addEventListener("pointerdown", (e) => {
+		const t = e.target as HTMLElement;
+		if (t.closest(".game-close") || t === input) return;
+		e.preventDefault();
+		if (current?.game.state === "paused") resume();
+		else input.focus({ preventScroll: true });
+	});
+	gameEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+	$(".game-close").addEventListener("click", quit);
+	const sign = $(".g-sign");
+	sign.addEventListener("pointerdown", (e) => e.preventDefault());
+	sign.addEventListener("click", () => {
+		input.value = input.value.startsWith("-") ? input.value.slice(1) : `-${input.value}`;
+		input.focus({ preventScroll: true });
+		onInput();
+	});
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "hidden") pause();
+	});
+	window.addEventListener("pagehide", pause);
+	window.visualViewport?.addEventListener("resize", syncViewport);
+	window.visualViewport?.addEventListener("scroll", syncViewport);
+}
+
+/** On launch: a draft means the app was closed mid-game; keep its answers as an interrupted session. */
+export async function recoverDraft(get: () => Promise<{ session: SessionRecord; records: QuestionRecord[] } | null | undefined>): Promise<boolean> {
+	const d = await get();
+	if (!d || !d.session) return false;
+	if (d.records.length > 0) await saveSession({ ...d.session, interrupted: true }, d.records);
+	await kvSet("draft", null);
+	invalidate();
+	return d.records.length > 0;
+}

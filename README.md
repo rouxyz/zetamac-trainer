@@ -1,0 +1,102 @@
+# Zetadrill
+
+A mental arithmetic trainer inspired by Zetamac.
+
+- **Zetamac's game, unchanged.** Normal mode is (2–100) ± (2–100) and (2–12) × or ÷ (2–100), for 120 seconds. The next question appears as soon as you type the right answer.
+- **An adaptive coach** that tracks every answer. It finds the exact categories where you lose time or make mistakes, then builds targeted, explained sessions.
+- **Offline, local-first PWA** for iPhone, with no account, no server and no AI service.
+
+| Document | Contents |
+|---|---|
+| [RESEARCH.md](RESEARCH.md) | The evidence behind the training design (Crossref-checked citations), iOS PWA research, stack choice |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Code layout, data model, timing, iOS input, offline and updates |
+| [ADAPTIVE_ENGINE.md](ADAPTIVE_ENGINE.md) | Exactly how skills are measured and sessions are chosen |
+| [docs/TESTING.md](docs/TESTING.md) | Automated tests, and the manual iPhone checklist |
+
+## Features
+
+**Play:**
+- Presets: Normal, Easy, Hard, Times tables, Add & subtract, With negatives.
+- Full custom ranges and operations.
+- Durations of 30, 60, 120 or 180 s, or any custom length.
+
+**Modes:**
+- **Adaptive:** a recommended session with its reasons.
+- **Focus:** any operation or skill.
+- **Speed**, **Accuracy** (untimed) and **Mixed**.
+- **Benchmark:** fixed rules, comparable over time.
+
+**Analytics:**
+- Overview, scores (best, daily, 7-day, 30-day and all-time averages, distribution, progression).
+- Response times: median, mean, percentiles, distribution, by operation, by difficulty, weekly trend, accuracy vs speed.
+- Strengths and weaknesses: slow vs inaccurate, improving, stagnating, deteriorated.
+- Weekly and monthly reports.
+
+**History:** every game, question by question, with errors-only filter, comparison of two games, the recommendation used, and deletion.
+
+**Data:** JSON export/import (merge or replace) with validation, reset statistics, reset app.
+
+## iPhone installation
+
+1. Open the site in **Safari** (once it is deployed: see below).
+2. Tap **Share** → **Add to Home Screen** → **Add**.
+3. Open **Zetadrill** from the Home Screen. It runs full-screen and works offline from then on.
+
+Good to know:
+- **Separate data.** iOS keeps the Home Screen app's data separate from Safari's. Games played in a Safari tab do not appear in the installed app. To move them, use Settings → Export JSON in one and Import in the other.
+- **Install prompt.** iOS has no install prompt API, so the app shows these steps in Settings instead.
+
+## Offline behaviour and limits
+
+After the first visit, everything is stored on the device and works with no connection: the app, gameplay, adaptive training, analytics, history and settings.
+
+| Limitation | What it means |
+|---|---|
+| **First visit** | Must be online. |
+| **Updates** | Downloaded the next time the app is opened online. You apply them with one tap, never mid-game. |
+| **No background sync** | iOS does not support background sync for web apps. Nothing needs it: data never leaves the device. |
+| **Storage clean-up** | iOS can clear a website's storage under storage pressure. The app requests persistent storage, and Home Screen apps are exempt from Safari's 7-day rule. **Export a backup now and then** anyway. |
+| **Reinstalling** | Removing the app from the Home Screen deletes its data. |
+
+## Backup and restore
+
+- **Export:** Settings → **Export JSON**. On iPhone this opens the share sheet, where you choose **Save to Files**. The file holds every session, every question and your settings.
+- **Import (merge):** adds sessions from a backup. Sessions already present are kept once.
+- **Restore (replace):** replaces all data with the backup.
+- **What is checked before any change:** the format and version, every arithmetic answer, the session references and field types. A bad file changes nothing. Skill tags are recomputed rather than trusted from the file.
+
+## Local development
+
+Needs Node 20 or later.
+
+```bash
+npm install
+npm run dev          # http://localhost:5173 (no service worker in dev)
+npm test             # unit tests (Vitest)
+npm run typecheck
+npm run build        # → dist/
+npm run preview      # serve dist/ at http://localhost:4173 (service worker active)
+npx playwright install chromium   # once, for end-to-end tests
+npm run test:e2e     # builds, serves, runs Playwright (iPhone 15 Pro emulation)
+npm run check        # everything above
+```
+
+To test on a phone on the same network, run `npm run build && npx vite preview --host`. Then open `http://<computer-ip>:4173`. Service workers need HTTPS except on localhost, so test offline mode on a deployed HTTPS URL.
+
+## Deployment
+
+`npm run build` produces static files in `dist/`. Any static HTTPS host works, and none needs server configuration: routing uses the URL hash, and every path is relative.
+
+- **Netlify:** build command `npm run build`, publish directory `dist`. Or drag `dist/` onto app.netlify.com/drop.
+- **Cloudflare Pages:** framework "None", build `npm run build`, output `dist`.
+- **GitHub Pages:** needs a public repository or a paid plan for a private one. Build, then publish `dist/` (for example with `actions/deploy-pages`).
+
+After deploying, open the URL on your iPhone in Safari and follow the installation steps above.
+
+## Privacy
+
+No analytics, no tracking, no accounts, no network requests after load (except update checks for the app's own files). Performance data stays in on-device IndexedDB until you export it.
+
+## Relationship to Zetamac
+
+This is an independent project inspired by Zetamac's arithmetic game and not affiliated with it.
