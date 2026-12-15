@@ -89,7 +89,7 @@ To test on a phone on the same network, run `npm run build && npx vite preview -
 
 - **Netlify:** build command `npm run build`, publish directory `dist`. Or drag `dist/` onto app.netlify.com/drop.
 - **Cloudflare Pages:** framework "None", build `npm run build`, output `dist`.
-- **GitHub Pages:** needs a public repository or a paid plan for a private one. Build, then publish `dist/` (for example with `actions/deploy-pages`).
+- **GitHub Pages:** already set up in `.github/workflows/deploy.yml`. Every push to `main` runs the unit tests, builds, and publishes to `https://rouxyz.github.io/zetamac-trainer/`. One-time setup: the repository must be public (or on a paid plan), and **Settings → Pages → Source** must be set to **GitHub Actions**.
 
 After deploying, open the URL on your iPhone in Safari and follow the installation steps above.
 
