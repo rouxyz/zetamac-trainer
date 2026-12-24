@@ -5,9 +5,10 @@ import { validateSettings } from "../core/generate";
 import type { GameSettings, QuestionRecord } from "../core/types";
 import { allQuestions, allSessions, bulkPut, clearHistory, deletions, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, sessionIds } from "../data/db";
 import { isPlaying } from "../ui/play";
-import { adoptSettings, invalidate, onLocalChange, sharedSettings } from "../ui/store";
+import { adoptSettings, invalidate, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
 import { deriveKeys, newDataKey, normaliseUsername, rewrapDataKey, supported, unwrapDataKey } from "./crypto";
+import { shareIfDue } from "./share";
 import { freshState, type Local, sync, type SyncState } from "./sync";
 
 interface Account {
@@ -102,6 +103,7 @@ export function syncNow(): Promise<void> {
 			busy = null;
 			if (received) invalidate(true);
 			listener(received);
+			void shareIfDue();
 		}
 	})();
 	return busy;
@@ -122,6 +124,8 @@ export function syncSoon(ms = 400): void {
 export async function startAccount(): Promise<void> {
 	if (!accountsAvailable()) return;
 	account = (await kvGet<Account>("account")) ?? null;
+	// Works without an account too; with one, it runs after each sync instead.
+	if (!account?.token) setTimeout(() => void shareIfDue(), 3000);
 	onLocalChange(() => syncSoon());
 	window.addEventListener("online", () => syncSoon(300));
 	document.addEventListener("visibilitychange", () => {
@@ -130,6 +134,17 @@ export async function startAccount(): Promise<void> {
 		else if (timer && !isPlaying()) void syncNow();
 	});
 	syncSoon(300);
+}
+
+/**
+ * The next person on this device must choose for themselves whether to share stats.
+ * What the last one shared stays with their account's settings.
+ */
+async function forgetSharing(): Promise<void> {
+	if (!store.settings.shareStats) return;
+	store.settings.shareStats = false;
+	store.settings.shareId = "";
+	await saveSettings();
 }
 
 async function begin(a: Account): Promise<void> {
@@ -152,7 +167,10 @@ export async function signUp(username: string, password: string, captcha: { toke
 	const keys = await deriveKeys(username, password);
 	const { key, wrapped } = await newDataKey(keys.wrap);
 	const r = await call<{ username: string; token: string }>("/signup", { username, auth: keys.auth, key: wrapped, captcha });
-	if (replace) await clearHistory();
+	if (replace) {
+		await clearHistory();
+		await forgetSharing();
+	}
 	await kvDelete("deletions");
 	if (replace) invalidate(true);
 	// This device's settings are the account's first ones.
@@ -167,7 +185,10 @@ export async function logIn(username: string, password: string, replace = false)
 	const key = await unwrapDataKey(keys.wrap, r.key);
 	// The same account again, after the server logged this device out: carry on where it was.
 	const before = account?.username === r.username ? account : null;
-	if (replace) await clearHistory();
+	if (replace) {
+		await clearHistory();
+		await forgetSharing();
+	}
 	// Otherwise, whatever was deleted before this login has nothing to do with this account.
 	if (!before) {
 		await kvDelete("deletions");
@@ -194,6 +215,7 @@ export async function logOut(clear: boolean): Promise<void> {
 		await clearHistory();
 		await kvDelete("deletions");
 		await kvDelete("owner");
+		await forgetSharing();
 		invalidate(true);
 	}
 	if (a.token) await call("/logout", {}, a.token).catch(() => {}); // offline: the token simply expires

@@ -412,3 +412,38 @@ test.describe("accounts", () => {
 		await expect(page.getByRole("alert")).toContainText("Wrong username or password");
 	});
 });
+
+test("anonymous stats: off by default, shown before sending, no name in them, deleted when switched off", async ({ page }, info) => {
+	const sent: { path: string; body: string; auth: string | undefined }[] = [];
+	page.on("request", (r) => {
+		if (r.url().includes("/stats")) sent.push({ path: new URL(r.url()).pathname, body: r.postData() ?? "", auth: r.headers().authorization });
+	});
+	await withHistory(page, info.outputPath("history.json"));
+	await page.reload();
+	const box = page.getByLabel("Share anonymous stats");
+	await expect(box).not.toBeChecked();
+	await page.getByText("See exactly what is shared").click();
+	await expect(page.locator("#app")).toContainText("Practice days: 7");
+	await page.waitForTimeout(3300); // the start-up check has run by now
+	expect(sent).toEqual([]);
+
+	const saved = page.waitForResponse((r) => r.url().endsWith("/stats") && r.request().method() === "POST");
+	await box.check();
+	expect((await saved).status()).toBe(200);
+	const { id, stats } = JSON.parse(sent[0].body);
+	expect(id).toMatch(/^[0-9a-f]{32}$/);
+	expect(Object.keys(stats).sort()).toEqual(["curve", "days", "types", "v"]);
+	expect(sent[0].auth).toBeUndefined();
+	// Still on after a reload, and not sent twice in a day.
+	await page.reload();
+	await expect(box).toBeChecked();
+	await page.waitForTimeout(3300);
+	expect(sent.filter((x) => x.path === "/stats")).toHaveLength(1);
+
+	const gone = page.waitForResponse((r) => r.url().endsWith("/stats/delete") && r.request().method() === "POST");
+	await box.uncheck();
+	expect((await gone).status()).toBe(200);
+	expect(JSON.parse(sent[sent.length - 1].body)).toEqual({ id });
+	await expect(page.locator("#toast")).toContainText("your stats were deleted");
+	await expect(box).not.toBeChecked();
+});

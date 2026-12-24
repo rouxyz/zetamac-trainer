@@ -39,6 +39,8 @@ const SCHEMA = [
 	"CREATE INDEX IF NOT EXISTS items_seq ON items (user_id, seq)",
 	"CREATE TABLE IF NOT EXISTS hits (k TEXT PRIMARY KEY, n INTEGER NOT NULL, expires INTEGER NOT NULL) WITHOUT ROWID",
 	"CREATE INDEX IF NOT EXISTS hits_expires ON hits (expires)",
+	// Optional anonymous stats. `k` cannot be traced back to the id a device sends, and nothing links it to an account.
+	"CREATE TABLE IF NOT EXISTS stats (k TEXT PRIMARY KEY, month INTEGER NOT NULL, data TEXT NOT NULL) WITHOUT ROWID",
 ];
 
 const MINUTE = 60_000;
@@ -51,6 +53,9 @@ const MAX_BLOB = 200_000;
 const MAX_BODY = 1_500_000;
 /** Stored text per account, counting every upload: years of daily practice. */
 const MAX_BYTES = 40_000_000;
+const MAX_STATS = 5000;
+/** Stats nobody has refreshed for this long are deleted. */
+const STATS_MONTHS = 24;
 
 /** An error the app can show; `code` is what it switches on. */
 class Refuse extends Error {
@@ -231,6 +236,23 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			return {};
 		}
 
+		case "/stats": {
+			const k = await statsKey(secret, body.id);
+			await limit(db, `stats|${ip}`, 30, HOUR, now);
+			const data = JSON.stringify(cleanStats(body.stats));
+			const month = Math.floor(now / (30 * 24 * HOUR));
+			await db.batch([
+				db.prepare("DELETE FROM stats WHERE month < ?").bind(month - STATS_MONTHS),
+				db.prepare("INSERT INTO stats (k, month, data) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM stats) < ?4 OR EXISTS (SELECT 1 FROM stats WHERE k = ?1) ON CONFLICT (k) DO UPDATE SET month = excluded.month, data = excluded.data").bind(k, month, data, MAX_STATS),
+			]);
+			return {};
+		}
+
+		case "/stats/delete": {
+			await db.prepare("DELETE FROM stats WHERE k = ?").bind(await statsKey(secret, body.id)).run();
+			return {};
+		}
+
 		case "/logout": {
 			const { tokenHash } = await currentUser(db, req, now);
 			await db.prepare("DELETE FROM tokens WHERE hash = ?").bind(tokenHash).run();
@@ -246,6 +268,34 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 		}
 	}
 	throw new Refuse(404, "not_found");
+}
+
+async function statsKey(secret: string, id: unknown): Promise<string> {
+	if (!isStr(id, /^[0-9a-f]{32}$/)) throw new Refuse(400, "bad_request");
+	return hmac(secret, `stats|${id}`);
+}
+
+/** Rebuilt from checked numbers, so nothing but the documented stats can ever be stored. */
+function cleanStats(x: unknown): unknown {
+	const s = (typeof x === "object" && x !== null ? x : {}) as { days?: unknown; curve?: unknown; types?: unknown };
+	const num = (v: unknown, lo: number, hi: number): number => {
+		if (typeof v !== "number" || !(v >= lo && v <= hi)) throw new Refuse(400, "bad_request");
+		return Math.round(v * 2) / 2;
+	};
+	if (!Array.isArray(s.curve) || s.curve.length > 60 || typeof s.types !== "object" || s.types === null) throw new Refuse(400, "bad_request");
+	const types = Object.entries(s.types as Record<string, unknown>);
+	if (types.length > 40) throw new Refuse(400, "bad_request");
+	return {
+		v: 1,
+		days: num(s.days, 0, 20_000),
+		curve: s.curve.map((p) => (Array.isArray(p) ? [num(p[0], 0, 20_000), num(p[1], 0, 1000)] : num(null, 0, 0))),
+		types: Object.fromEntries(
+			types.map(([k, v]) => {
+				if (!/^n\.(add|sub|mul|div)\.(\d{1,2}|fact)$/.test(k) || !Array.isArray(v)) throw new Refuse(400, "bad_request");
+				return [k, [num(v[0], 0, 1e7), num(v[1], 100, 30_000), num(v[2], 0, 100)]];
+			}),
+		),
+	};
 }
 
 /** Each captcha can be tried once, right or wrong. */

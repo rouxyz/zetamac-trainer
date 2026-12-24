@@ -4,7 +4,7 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
-**Unit tests: `tests/`, Vitest, 102 tests.**
+**Unit tests: `tests/`, Vitest, 107 tests.**
 
 | File | Covers |
 |---|---|
@@ -26,6 +26,7 @@
 | | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
 | `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
 | `server.test.ts` | **Account server** over SQLite: unique names, right and wrong passwords, one try per captcha, guessing limits, password change, deletion, separate accounts, paging, malformed uploads, other sites. |
+| `share.test.ts` | **Anonymous stats** contain only the documented, rounded fields, and a backup file cannot switch them on. |
 | `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes and hundreds of random steps. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected; skill tags are recomputed. |
@@ -42,7 +43,8 @@
 - the Progress page, and the forecast moving with the planned days per week;
 - accounts, with two browsers as two devices: sign-up checks, log-in, games and deletions crossing over, password change, log-out and account deletion;
 - a coach session: pace bar, first step after a miss, the miss coming back, and the report;
-- standard games showing none of that help.
+- standard games showing none of that help;
+- anonymous stats: nothing sent while off, the exact content shown, no log-in attached, once a day, and deleted when switched off.
 
 **Not covered by automation:** real WebKit and iOS behaviour. That means the system keyboard, Home Screen install, iOS storage policy and suspension. Use the checklist below.
 

@@ -34,9 +34,12 @@ export function makeBackup(
 	};
 }
 
-/** Backups carry the app settings and nothing else: never an account's log-in or keys. */
+/** Backups carry the app settings and little else: never an account's log-in or keys. */
 function onlySettings(all: Record<string, unknown>): Record<string, unknown> {
-	return isObj(all.settings) ? { settings: all.settings } : {};
+	if (!isObj(all.settings)) return {};
+	// Sharing stats is a choice made on a device, never something a file can switch on.
+	const { shareStats: _, shareId: __, ...settings } = all.settings;
+	return { settings };
 }
 
 const OPS: Op[] = ["add", "sub", "mul", "div"];

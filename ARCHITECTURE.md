@@ -100,6 +100,8 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 **When.** After each game, on opening or returning to the app, on reconnecting, and never during a game.
 
+**Anonymous stats.** `engine/share.ts` builds them from the coach, `account/share.ts` sends them, and the server rebuilds them from checked numbers so that nothing undocumented can be stored. The random id lives in the shared settings, so two devices on one account count once. Backup files leave the choice out, and the next person to log in on a device starts with it off. To see the results, query the `stats` table, for example `SELECT data FROM stats`.
+
 **Limits.** Log-in attempts are limited per name and per address, sign-ups and captchas per address, and accounts in total. A captcha picture works once. It deters casual bots; it would not stop a determined one.
 
 ## Offline and updates

@@ -121,6 +121,33 @@ describe("accounts", () => {
 	});
 });
 
+describe("anonymous stats", () => {
+	const id = "ab".repeat(16);
+	const good = { v: 1, days: 4, curve: [[0.5, 55], [1.5, 57]], types: { "n.sub.1": [160, 1950, 90], "n.mul.fact": [220, 750, 100] } };
+	const rows = async (s: ReturnType<typeof server>) => (await s.env.DB.prepare("SELECT * FROM stats").all<{ k: string; data: string }>()).results;
+
+	it("need no log-in, replace the same person's earlier ones, and are deleted on request", async () => {
+		const s = server();
+		await s.post("/stats", { id, stats: good });
+		await s.post("/stats", { id, stats: { ...good, days: 5 } });
+		await s.post("/stats", { id: "cd".repeat(16), stats: good });
+		const all = await rows(s);
+		expect(all).toHaveLength(2);
+		expect(all.map((r) => JSON.parse(r.data).days).sort()).toEqual([4, 5]);
+		expect(JSON.stringify(all)).not.toContain(id); // the id itself is not kept
+		await s.post("/stats/delete", { id });
+		expect(await rows(s)).toHaveLength(1);
+	});
+
+	it("keep only checked numbers: anything extra is dropped, anything odd refused", async () => {
+		const s = server();
+		await s.post("/stats", { id, username: "ada", stats: { ...good, name: "Ada", email: "a@b.c" } });
+		expect(JSON.parse((await rows(s))[0].data)).toEqual(good);
+		for (const bad of [null, {}, { ...good, days: "4" }, { ...good, curve: [["x", 1]] }, { ...good, curve: Array(61).fill([1, 1]) }, { ...good, types: { "my name": [1, 500, 50] } }, { ...good, types: { "n.sub.1": [1, 5, 50] } }, { ...good, types: { "n.sub.1": ["<b>", 500, 50] } }]) expect((await s.post("/stats", { id, stats: bad })).status, JSON.stringify(bad)).toBe(400);
+		expect((await s.post("/stats", { id: "ada", stats: good })).status).toBe(400);
+	});
+});
+
 describe("item store", () => {
 	it("keeps accounts apart, pages through items in order, and never revives a deleted one", async () => {
 		const s = server();

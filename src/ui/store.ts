@@ -25,6 +25,10 @@ export interface AppSettings {
 	paceBar: boolean;
 	/** After a miss in training, show the first step of a quick method. */
 	methodHints: boolean;
+	/** Optional anonymous stats (src/account/share.ts). */
+	shareStats: boolean;
+	/** Random id the stats are kept under; empty when off. */
+	shareId: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -37,6 +41,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	daysPerWeek: 5,
 	paceBar: true,
 	methodHints: true,
+	shareStats: false,
+	shareId: "",
 };
 
 export const APP_VERSION = __APP_VERSION__;

@@ -114,11 +114,12 @@ After deploying, open the URL on your iPhone in Safari and follow the installati
 
 ## Privacy
 
-No analytics and no tracking.
+No tracking, and no analytics unless you switch on the anonymous stats described below.
 
-- **Without an account,** nothing is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files.
+- **Without an account or shared stats,** nothing is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files.
 - **With an account,** games and settings are encrypted on the device before they are uploaded, with a key that comes from your password. The server cannot read them, and it never receives the password. It does store the username, how many games there are, their size, and the order they arrived in. Network addresses are used only to count attempts, as a scrambled value that changes daily.
 - **Deleting an account** removes all of it from the server at once.
+- **Anonymous stats (optional, off by default)** are rough averages: practice days, how the projected score changed with practice, and the number of answers, average time and accuracy per problem type, all rounded. Settings shows exactly what would be sent. They are sent at most once a day, without any log-in, under a random id the server stores only in scrambled form, with the month they last arrived. They are never connected to a username. Switching off deletes them, and stats not refreshed for two years are deleted. Their purpose is better starting forecasts and difficulty for new players.
 
 ## Relationship to Zetamac
 

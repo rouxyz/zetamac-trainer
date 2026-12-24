@@ -5,8 +5,10 @@ import { accountsAvailable, forgetAccount, status } from "../../account/account"
 import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, kvAll } from "../../data/db";
 import { makeBackup, parseBackup } from "../../data/backup";
 import { chips, h, mount, toast } from "../dom";
-import { APP_VERSION, type Challenge, DEFAULT_SETTINGS, invalidate, loadSettings, saveSettings, store, type Theme } from "../store";
+import { APP_VERSION, type Challenge, data, DEFAULT_SETTINGS, invalidate, loadSettings, saveSettings, store, type Theme } from "../store";
 import { accountLine } from "./account";
+import { startSharing, stopSharing } from "../../account/share";
+import { describeStats, sharedStats } from "../../engine/share";
 import { checkForUpdate } from "../sw-client";
 
 export function renderSettings(root: HTMLElement): void {
@@ -63,10 +65,11 @@ export function renderSettings(root: HTMLElement): void {
 			{ class: "small muted" },
 			status()
 				? "Your games are on this device and, encrypted, in your account. Keep a backup too: without your password, nobody can open the account."
-				: "Everything stays on this device. Nothing is sent anywhere. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate).",
+				: `Your games stay on this device${st.shareStats ? "; only the anonymous stats below are sent" : ". Nothing is sent anywhere"}. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate).`,
 		),
 		h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: exportData }, "Export JSON"), importButton(false, redraw), importButton(true, redraw)),
 		storageInfo,
+		accountsAvailable() ? [h("h2", null, "Help improve Zetadrill"), shareSection(redraw)] : null,
 		h("h2", null, "Reset"),
 		h(
 			"div",
@@ -93,6 +96,7 @@ export function renderSettings(root: HTMLElement): void {
 					type: "button",
 					onclick: async () => {
 						if (!confirm(status() ? "Erase everything on this device and log out? Games already synced stay in your account." : "Erase everything, including settings? This cannot be undone.")) return;
+						if (store.settings.shareStats) await stopSharing();
 						await forgetAccount();
 						await clearAll();
 						invalidate();
@@ -119,6 +123,29 @@ export function renderSettings(root: HTMLElement): void {
 		h("h2", null, "About"),
 		h("p", { class: "small muted" }, `Version ${APP_VERSION}. Inspired by Zetamac; independent and not affiliated with it.`),
 		h("button", { class: "btn small", type: "button", onclick: () => void checkForUpdate(true) }, "Check for update"),
+	);
+}
+
+/** Off unless switched on here. Shows the exact content before anything is sent. */
+function shareSection(redraw: () => void): HTMLElement {
+	const on = store.settings.shareStats;
+	const list = h("div", { class: "small muted" }, "Loading…");
+	const fill = async () => {
+		const s = sharedStats((await data()).coach);
+		mount(list, s ? h("ul", { style: "padding-left:18px;margin:6px 0" }, describeStats(s).map((x) => h("li", null, x))) : "Nothing yet: this starts after your first 100 answers.");
+	};
+	return h(
+		"div",
+		null,
+		toggle("Share anonymous stats", on, (v) => {
+			void (v ? startSharing().then(() => toast("Thank you. Switch it off any time.")) : stopSharing().then((gone) => toast(gone ? "Switched off, and your stats were deleted" : "Switched off. Your stats will be deleted when you are next online", 3500))).then(redraw);
+		}),
+		h(
+			"p",
+			{ class: "small muted", style: "margin-top:8px" },
+			"Rough averages, like your time per problem type, help set better goals for new players. They never include your username, any single answer or when you play, and are not connected to an account. Switching off deletes them. Under 13? Ask a parent first.",
+		),
+		h("details", { ontoggle: () => void fill() }, h("summary", null, "See exactly what is shared"), list),
 	);
 }
 
@@ -185,7 +212,11 @@ function importButton(replace: boolean, redraw: () => void): HTMLElement {
 		invalidate();
 		store.plan = null;
 		if (replace) {
+			const { shareStats, shareId } = store.settings;
 			await loadSettings();
+			// Not in the file, so keep this device's own choice.
+			Object.assign(store.settings, { shareStats, shareId });
+			await saveSettings();
 			redraw(); // this page still shows, and would edit, the settings from before
 		}
 		toast(`Imported ${r.sessions.length} sessions`);
