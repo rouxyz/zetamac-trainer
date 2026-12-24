@@ -459,6 +459,7 @@ test.describe("optional sharing", () => {
 		const saved = answered(page, "/stats");
 		await pick(page, "Averages").click();
 		expect((await saved).status()).toBe(200);
+		await expect(page.locator("#toast")).toContainText("Thank you"); // it has noted that today is done
 		const { id, stats } = sent[0].body;
 		expect(id).toMatch(/^[0-9a-f]{32}$/);
 		expect(Object.keys(stats).sort()).toEqual(["curve", "days", "types", "v"]);
