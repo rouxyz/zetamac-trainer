@@ -1,0 +1,162 @@
+// Keeping games the same on every device. Games never change once played, so syncing
+// is a union: fetch what is new, send what the server has not got. The device keeps a
+// list of games the user deleted, and only those are deleted elsewhere. Any other game
+// that goes missing here was lost (iOS can clear storage) and is fetched again.
+//
+// Order matters throughout: games are stored on the device before they are noted in
+// `known`. The other way round, a crash in between would look like a deletion.
+
+import { makeBackup, parseBackup } from "../data/backup";
+import type { QuestionRecord, SessionRecord } from "../core/types";
+import type { Call } from "./api";
+import { openItem, sealItem } from "./crypto";
+
+/** Must not exceed MAX_PUSH in server/accounts.ts. */
+const PUSH = 40;
+const SETTINGS_ID = "settings";
+
+export interface SyncState {
+	/** Last item number seen from the server. */
+	cursor: number;
+	/** Ids of games that exist both here and on the server. */
+	known: string[];
+	/** Time stamp of the settings last sent or received. */
+	settingsAt: number;
+}
+
+export interface SharedSettings {
+	at: number;
+	values: Record<string, unknown>;
+}
+
+export interface Game {
+	session: SessionRecord;
+	questions: QuestionRecord[];
+}
+
+/** What syncing needs from the device's storage. */
+export interface Local {
+	ids(): Promise<string[]>;
+	load(ids: string[]): Promise<Game[]>;
+	add(games: Game[]): Promise<void>;
+	remove(ids: string[]): Promise<void>;
+	settings(): Promise<SharedSettings>;
+	applySettings(s: SharedSettings): Promise<void>;
+	/** Games the user deleted here that the server has not confirmed yet. */
+	deletions(): Promise<string[]>;
+	deletionsDone(ids: string[]): Promise<void>;
+	saveState(s: SyncState): Promise<void>;
+}
+
+interface Item {
+	id: string;
+	seq: number;
+	/** null = deleted. Missing = exactly what this request sent. */
+	blob?: string | null;
+}
+interface Page {
+	items: Item[];
+	cursor: number;
+	more: boolean;
+}
+
+export const freshState = (): SyncState => ({ cursor: 0, known: [], settingsAt: 0 });
+
+/** Same checks as importing a backup file: a damaged item is skipped, never stored. */
+function valid(x: unknown, id: string): Game | null {
+	const g = x as Game;
+	if (!g?.session || !Array.isArray(g.questions) || g.session.id !== id) return null;
+	const r = parseBackup(JSON.stringify(makeBackup([g.session], g.questions, {}, "")));
+	return r.ok ? { session: r.sessions[0], questions: r.questions } : null;
+}
+
+export async function sync(state: SyncState, key: CryptoKey, token: string, local: Local, call: Call): Promise<{ state: SyncState; received: boolean }> {
+	let received = false;
+	let { cursor, settingsAt } = state;
+	let here = new Set(await local.ids());
+	let known = new Set(state.known);
+	const meant = new Set(await local.deletions());
+	if ([...known].some((id) => !here.has(id) && !meant.has(id))) {
+		// Games vanished without being deleted: start over and fetch what is missing.
+		known = new Set([...known].filter((id) => here.has(id)));
+		cursor = 0;
+	}
+	const save = () => {
+		state = { cursor, known: [...known], settingsAt };
+		return local.saveState(state);
+	};
+
+	const take = async (page: Page) => {
+		const games: Game[] = [];
+		const gone: string[] = [];
+		const deleted = new Set(await local.deletions());
+		for (const it of page.items) {
+			if (it.id === SETTINGS_ID) {
+				if (!it.blob) continue;
+				const s = (await openItem(key, it.id, it.blob).catch(() => null)) as SharedSettings | null;
+				if (s && typeof s.at === "number" && s.at > (await local.settings()).at) {
+					await local.applySettings(s);
+					received = true;
+				}
+				if (s) settingsAt = Math.max(settingsAt, s.at);
+			} else if (it.blob === null) gone.push(it.id);
+			else if (deleted.has(it.id)) continue; // about to be deleted there too
+			else if (it.blob === undefined || here.has(it.id)) known.add(it.id);
+			else {
+				const g = valid(await openItem(key, it.id, it.blob).catch(() => null), it.id);
+				if (g) games.push(g);
+			}
+		}
+		if (games.length) await local.add(games);
+		const drop = gone.filter((id) => here.has(id));
+		if (drop.length) await local.remove(drop);
+		for (const g of games) {
+			here.add(g.session.id);
+			known.add(g.session.id);
+		}
+		for (const id of gone) {
+			here.delete(id);
+			known.delete(id);
+		}
+		received ||= games.length + drop.length > 0;
+		cursor = page.cursor;
+		await save();
+	};
+
+	for (let more = true; more; ) {
+		const page = await call<Page>("/sync", { since: cursor }, token);
+		await take(page);
+		more = page.more;
+	}
+
+	// Look again: a game may have been finished or deleted while fetching.
+	const deletions = await local.deletions();
+	here = new Set(await local.ids());
+	const out: { id: string; blob: string | null }[] = deletions.map((id) => ({ id, blob: null }));
+	const mine = await local.settings();
+	if (mine.at > settingsAt) out.push({ id: SETTINGS_ID, blob: await sealItem(key, SETTINGS_ID, mine) });
+	const fresh = [...here].filter((id) => !known.has(id));
+	while (out.length || fresh.length) {
+		const batch = out.splice(0, PUSH);
+		for (const g of await local.load(fresh.splice(0, PUSH - batch.length))) batch.push({ id: g.session.id, blob: await sealItem(key, g.session.id, g) });
+		if (batch.length === 0) continue;
+		const page = await call<Page>("/sync", { since: cursor, push: batch }, token);
+		for (const b of batch) {
+			if (b.id === SETTINGS_ID) settingsAt = mine.at;
+			else if (b.blob === null) known.delete(b.id);
+			// Also when the server ignored it because the game was deleted elsewhere:
+			// sending it again would not change that.
+			else known.add(b.id);
+		}
+		const passedOn = batch.filter((b) => b.blob === null).map((b) => b.id);
+		if (passedOn.length) await local.deletionsDone(passedOn);
+		await take(page);
+		// Anything another device sent meanwhile that did not fit on this page.
+		for (let more = page.more; more; ) {
+			const p = await call<Page>("/sync", { since: cursor }, token);
+			await take(p);
+			more = p.more;
+		}
+	}
+	return { state, received };
+}

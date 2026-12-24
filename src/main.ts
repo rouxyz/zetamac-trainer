@@ -5,8 +5,10 @@ import { kvGet } from "./data/db";
 import { h, mount, toast } from "./ui/dom";
 import { isPlaying, recoverDraft, setFinishHandler } from "./ui/play";
 import { showResults } from "./ui/results";
+import { startAccount } from "./account/account";
 import { data, loadSettings } from "./ui/store";
 import { registerSw } from "./ui/sw-client";
+import { renderAccount, watchSync } from "./ui/views/account";
 import { renderHistory } from "./ui/views/history";
 import { renderHome } from "./ui/views/home";
 import { renderPlay } from "./ui/views/playSetup";
@@ -53,7 +55,7 @@ async function route(): Promise<void> {
 	// moved on write into a detached element instead of over the new view.
 	const root = h("div");
 	document.getElementById("app")!.replaceChildren(root);
-	renderTabs(view === "progress" ? "home" : view);
+	renderTabs(view === "progress" ? "home" : view === "account" ? "settings" : view);
 	window.scrollTo(0, 0);
 	try {
 		switch (view) {
@@ -75,6 +77,9 @@ async function route(): Promise<void> {
 			case "history":
 				await renderHistory(root, sub);
 				break;
+			case "account":
+				renderAccount(root, sub);
+				break;
 			case "settings":
 				renderSettings(root);
 				break;
@@ -93,6 +98,8 @@ async function boot(): Promise<void> {
 	} catch (e) {
 		console.error(e);
 	}
+	// Before the first page is drawn, so it knows whether this device is logged in.
+	await startAccount().catch((e) => console.error("account load failed", e));
 	setFinishHandler((f) => showResults(f, () => void route()));
 	window.addEventListener("hashchange", () => void route());
 	try {
@@ -104,6 +111,13 @@ async function boot(): Promise<void> {
 	void data(); // warm the profile so planned sessions can start instantly
 	void navigator.storage?.persist?.().catch(() => {});
 	registerSw();
+	// Games fetched from the account appear at once, unless that would interrupt something.
+	watchSync(() => {
+		const view = location.hash.replace(/^#\/?/, "").split("/")[0] || "home";
+		const reading = ["home", "progress", "stats", "history", "train"].includes(view);
+		if (reading && !isPlaying() && document.getElementById("overlay")!.hidden) void route();
+		else void data();
+	});
 }
 
 void boot();

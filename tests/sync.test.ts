@@ -1,0 +1,288 @@
+// Two or more simulated devices against the real server code, with real encryption.
+// The one rule that matters: no game is ever lost unless the user deleted it.
+
+import { beforeAll, describe, expect, it } from "vitest";
+import { localDatabase } from "../server/dev";
+import { createWorker, type Env } from "../server/accounts";
+import { ApiError, type Call } from "../src/account/api";
+import { deriveKeys, type Keys, newDataKey, openItem, rewrapDataKey, sealItem, unwrapDataKey } from "../src/account/crypto";
+import { freshState, type Game, type Local, type SharedSettings, sync, type SyncState } from "../src/account/sync";
+import { seeded } from "../src/core/generate";
+import { baseline, simulate } from "./sim";
+
+const game = (seed: number, count = 6): Game => {
+	const r = simulate(baseline, { start: 1_750_000_000_000 + seed * 1e6, count, seed });
+	return { session: r.session, questions: r.questions };
+};
+
+let keys: Keys;
+let other: Keys;
+beforeAll(async () => {
+	[keys, other] = await Promise.all([deriveKeys("Ada", "correct horse"), deriveKeys("ada", "wrong horse")]);
+});
+
+async function cloud() {
+	const env: Env = { DB: localDatabase(), ORIGINS: "" };
+	const worker = createWorker(() => "MUKAPE");
+	const net = { fail: (_path: string, _n: number) => false, after: false, calls: 0 };
+	const call: Call = async <T>(path: string, body: unknown = {}, token?: string) => {
+		const n = ++net.calls;
+		if (!net.after && net.fail(path, n)) throw new ApiError("offline");
+		const r = await worker.fetch(new Request(`https://x${path}`, { method: "POST", body: JSON.stringify(body), headers: token ? { Authorization: `Bearer ${token}` } : {} }), env);
+		// The server did it, but the answer got lost on the way back.
+		if (net.after && net.fail(path, n)) throw new ApiError("offline");
+		const data = (await r.json()) as T & { error?: string };
+		if (!r.ok) throw new ApiError(data.error!);
+		return data;
+	};
+	const { key, wrapped } = await newDataKey(keys.wrap);
+	const c = await call<{ token: string }>("/captcha");
+	const { token } = await call<{ token: string }>("/signup", { username: "ada", auth: keys.auth, key: wrapped, captcha: { token: c.token, answer: "MUKAPE" } });
+	return { env, call, key, wrapped, token, net };
+}
+
+type Cloud = Awaited<ReturnType<typeof cloud>>;
+
+class Device implements Local {
+	games = new Map<string, Game>();
+	state: SyncState = freshState();
+	shared: SharedSettings = { at: 0, values: {} };
+	deleted: string[] = [];
+	crashOnSave = false;
+	private c: Cloud;
+	constructor(c: Cloud) {
+		this.c = c;
+	}
+	play(...gs: Game[]) {
+		for (const g of gs) this.games.set(g.session.id, g);
+	}
+	erase(id: string) {
+		this.games.delete(id);
+		this.deleted.push(id);
+	}
+	async sync() {
+		return (await sync(this.state, this.c.key, this.c.token, this, this.c.call)).received;
+	}
+	names = () => [...this.games.keys()].sort();
+	ids = async () => [...this.games.keys()];
+	load = async (ids: string[]) => ids.flatMap((id) => this.games.get(id) ?? []);
+	add = async (gs: Game[]) => this.play(...gs);
+	remove = async (ids: string[]) => ids.forEach((id) => this.games.delete(id));
+	settings = async () => this.shared;
+	applySettings = async (s: SharedSettings) => void (this.shared = s);
+	deletions = async () => [...this.deleted];
+	deletionsDone = async (ids: string[]) => void (this.deleted = this.deleted.filter((x) => !ids.includes(x)));
+	saveState = async (s: SyncState) => {
+		if (this.crashOnSave) throw new Error("app closed");
+		this.state = structuredClone(s);
+	};
+}
+
+describe("encryption", () => {
+	it("same name and password give the same keys on any device; anything else does not", async () => {
+		const again = await deriveKeys(" ADA ", "correct horse");
+		expect(again.auth).toBe(keys.auth);
+		expect(other.auth).not.toBe(keys.auth);
+		expect((await deriveKeys("bob", "correct horse")).auth).not.toBe(keys.auth);
+		const { key, wrapped } = await newDataKey(keys.wrap);
+		const sealed = await sealItem(key, "g1", { hello: "world" });
+		expect(await openItem(await unwrapDataKey(again.wrap, wrapped), "g1", sealed)).toEqual({ hello: "world" });
+		await expect(unwrapDataKey(other.wrap, wrapped)).rejects.toThrow();
+		// Moved to another id or altered by a byte: refused.
+		await expect(openItem(key, "g2", sealed)).rejects.toThrow();
+		await expect(openItem(key, "g1", (sealed[30] === "A" ? sealed.slice(0, 30) + "B" : sealed.slice(0, 30) + "A") + sealed.slice(31))).rejects.toThrow();
+	});
+
+	it("a new password opens the same games and the old one stops working", async () => {
+		const { key, wrapped } = await newDataKey(keys.wrap);
+		const sealed = await sealItem(key, "g", 1);
+		const next = await rewrapDataKey(keys.wrap, other.wrap, wrapped);
+		expect(await openItem(await unwrapDataKey(other.wrap, next), "g", sealed)).toBe(1);
+		await expect(unwrapDataKey(keys.wrap, next)).rejects.toThrow();
+	});
+
+	it("the server never holds anything readable", async () => {
+		const c = await cloud();
+		const a = new Device(c);
+		a.play(game(1));
+		a.shared = { at: 5, values: { daysPerWeek: 3 } };
+		await a.sync();
+		const all = JSON.stringify([(await c.env.DB.prepare("SELECT * FROM items").all()).results, (await c.env.DB.prepare("SELECT * FROM users").all()).results]);
+		for (const secret of ["Normal", "daysPerWeek", "score", "correct horse", keys.auth]) expect(all).not.toContain(secret);
+		expect(all).toContain("ada");
+	});
+});
+
+describe("syncing devices", () => {
+	it("a new device gets everything, and both keep up afterwards", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		a.play(...Array.from({ length: 95 }, (_, i) => game(i)));
+		expect(await a.sync()).toBe(false);
+		expect(await b.sync()).toBe(true);
+		expect(b.names()).toEqual(a.names());
+		expect(b.games.get(a.names()[0])).toEqual(a.games.get(a.names()[0]));
+		b.play(game(200));
+		await b.sync();
+		expect(await a.sync()).toBe(true);
+		expect(a.names()).toEqual(b.names());
+		// Nothing new: one small request, nothing sent.
+		const before = c.net.calls;
+		expect(await a.sync()).toBe(false);
+		expect(c.net.calls - before).toBe(1);
+	});
+
+	it("joins two devices that both had games before", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		a.play(game(1), game(2));
+		b.play(game(3));
+		await a.sync();
+		await b.sync();
+		await a.sync();
+		expect(a.names()).toHaveLength(3);
+		expect(b.names()).toEqual(a.names());
+	});
+
+	it("a deletion reaches every device and stays deleted", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		const doomed = game(1);
+		a.play(doomed, game(2));
+		await a.sync();
+		await b.sync();
+		const id = doomed.session.id;
+		a.erase(id);
+		await a.sync();
+		b.play(game(3));
+		await b.sync();
+		await a.sync();
+		expect(a.names()).not.toContain(id);
+		expect(b.names()).toEqual(a.names());
+		// A third device that still had its own copy does not bring it back.
+		const old = new Device(c);
+		old.play(doomed);
+		await old.sync();
+		expect(old.names()).toEqual(a.names());
+	});
+
+	it("a game deleted right after an upload whose answer got lost stays deleted", async () => {
+		const c = await cloud();
+		const a = new Device(c);
+		a.play(game(1));
+		c.net.after = true;
+		c.net.fail = (_, n) => n === c.net.calls && c.net.calls % 2 === 0; // the upload arrives, its answer does not
+		await a.sync().catch(() => {});
+		c.net.fail = () => false;
+		expect((await c.env.DB.prepare("SELECT COUNT(*) AS n FROM items WHERE blob IS NOT NULL").first<{ n: number }>())!.n).toBe(1);
+		expect(a.state.known).toEqual([]);
+		a.erase(a.names()[0]);
+		await a.sync();
+		await a.sync();
+		expect(a.names()).toEqual([]);
+	});
+
+	it("deleting the only game deletes it everywhere", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		a.play(game(1));
+		await a.sync();
+		await b.sync();
+		a.erase(a.names()[0]);
+		await a.sync();
+		await b.sync();
+		expect([a.names(), b.names()]).toEqual([[], []]);
+	});
+
+	it("storage cleared by the phone is refilled, never treated as a deletion", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		a.play(game(1), game(2), game(3));
+		await a.sync();
+		const all = a.names();
+		a.games.delete(all[1]); // one lost
+		await a.sync();
+		expect(a.names()).toEqual(all);
+		a.games.clear(); // all lost
+		await a.sync();
+		await b.sync();
+		expect(a.names()).toEqual(all);
+		expect(b.names()).toEqual(all);
+	});
+
+	it("the newest settings win everywhere", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		a.shared = { at: 10, values: { daysPerWeek: 3 } };
+		await a.sync();
+		await b.sync();
+		expect(b.shared.values).toEqual({ daysPerWeek: 3 });
+		b.shared = { at: 30, values: { daysPerWeek: 6 } };
+		a.shared = { at: 20, values: { daysPerWeek: 2 } };
+		await b.sync();
+		await a.sync();
+		await b.sync();
+		expect([a.shared, b.shared]).toEqual([b.shared, { at: 30, values: { daysPerWeek: 6 } }]);
+	});
+
+	it("skips a damaged item and still delivers the rest", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		a.play(game(1), game(2));
+		await a.sync();
+		const bad = a.names()[0];
+		await c.env.DB.prepare("UPDATE items SET blob = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' WHERE id = ?").bind(bad).run();
+		await b.sync();
+		expect(b.names()).toEqual([a.names()[1]]);
+		b.play(game(3));
+		await b.sync();
+		await a.sync();
+		expect(a.names()).toHaveLength(3); // the good copy on the first device is untouched
+	});
+
+	it("survives closing the app at the worst moment", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		a.play(game(1), game(2));
+		await a.sync();
+		b.crashOnSave = true; // games stored, but the note about them is not
+		await expect(b.sync()).rejects.toThrow("app closed");
+		b.crashOnSave = false;
+		await b.sync();
+		await a.sync();
+		expect(a.names()).toHaveLength(2);
+		expect(b.names()).toEqual(a.names());
+	});
+
+	it("never loses or invents a game over hundreds of random steps with a bad connection", async () => {
+		for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+			const c = await cloud();
+			const rng = seeded(seed);
+			const devices = [new Device(c), new Device(c), new Device(c)];
+			const alive = new Set<string>();
+			let next = seed * 1000;
+			for (let step = 0; step < 120; step++) {
+				const d = devices[Math.floor(rng() * 3)];
+				const what = rng();
+				if (what < 0.4) {
+					const g = game(next++, 2);
+					d.play(g);
+					alive.add(g.session.id);
+				} else if (what < 0.48 && d.games.size) {
+					const id = d.names()[Math.floor(rng() * d.games.size)];
+					d.erase(id);
+					alive.delete(id);
+				} else if (what < 0.52) d.crashOnSave = !d.crashOnSave;
+				else {
+					c.net.after = rng() < 0.5;
+					c.net.fail = () => rng() < 0.25;
+					await d.sync().catch(() => {});
+				}
+			}
+			c.net.fail = () => false;
+			for (const d of devices) d.crashOnSave = false;
+			for (let i = 0; i < 2; i++) for (const d of devices) await d.sync();
+			for (const d of devices) expect(d.names(), `seed ${seed}`).toEqual([...alive].sort());
+		}
+	});
+});

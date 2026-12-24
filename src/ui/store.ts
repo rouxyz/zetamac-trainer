@@ -68,12 +68,43 @@ export async function loadSettings(): Promise<void> {
 	} catch (e) {
 		console.error("settings load failed", e);
 	}
+	lastShared = JSON.stringify(sharedSettings());
 	applyTheme();
 }
 
 export async function saveSettings(): Promise<void> {
 	applyTheme();
 	await kvSet("settings", store.settings);
+	const now = JSON.stringify(sharedSettings());
+	if (now === lastShared) return;
+	lastShared = now;
+	await kvSet("settingsAt", Date.now());
+	localChange();
+}
+
+/** Settings that follow an account. The theme stays with the device. */
+export function sharedSettings(): Record<string, unknown> {
+	const { theme: _, ...shared } = store.settings;
+	return shared;
+}
+let lastShared = "";
+
+/** Take settings from another device: known names of the right type only. */
+export async function adoptSettings(values: Record<string, unknown>, at: number): Promise<void> {
+	const next = { ...store.settings } as Record<string, unknown>;
+	for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
+		if (k !== "theme" && k in values && (typeof values[k] === typeof v || k === "presetId")) next[k] = values[k];
+	}
+	store.settings = next as unknown as AppSettings;
+	lastShared = JSON.stringify(sharedSettings());
+	await kvSet("settings", store.settings);
+	await kvSet("settingsAt", at);
+}
+
+let localChange: () => void = () => {};
+/** Tell the account code when games or shared settings change on this device. */
+export function onLocalChange(fn: () => void): void {
+	localChange = fn;
 }
 
 export function applyTheme(): void {
@@ -90,7 +121,7 @@ export function applyTheme(): void {
 
 export function data(): Promise<Cache> {
 	// Goals, due problems and "today" change at midnight, not only when data does.
-	if (cache && cacheDay !== new Date().toDateString()) invalidate();
+	if (cache && cacheDay !== new Date().toDateString()) invalidate(true);
 	if (cache) return Promise.resolve(cache);
 	if (!loading) {
 		loading = (async () => {
@@ -118,9 +149,11 @@ export function data(): Promise<Cache> {
 	return loading;
 }
 
-export function invalidate(): void {
+/** `remote`: the change came from another device, so there is nothing to send. */
+export function invalidate(remote = false): void {
 	cache = null;
 	store.plan = null;
+	if (!remote) localChange();
 }
 
 /** What the coach suggests next. */

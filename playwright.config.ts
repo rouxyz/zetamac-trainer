@@ -17,10 +17,15 @@ export default defineConfig({
 		launchOptions: { executablePath },
 		trace: "off",
 	},
-	webServer: {
-		command: "npx vite build && npx vite preview --port 4173 --strictPort",
-		url: "http://localhost:4173",
-		reuseExistingServer: !process.env.CI,
-		timeout: 120_000,
-	},
+	webServer: [
+		{
+			command: "npx vite build && npx vite preview --port 4173 --strictPort",
+			url: "http://localhost:4173",
+			env: { VITE_ACCOUNTS_URL: "http://localhost:8799" },
+			reuseExistingServer: !process.env.CI,
+			timeout: 120_000,
+		},
+		// The real account server over SQLite in memory, with a captcha the tests can answer.
+		{ command: "node server/dev.ts", url: "http://localhost:8799", env: { CAPTCHA_WORD: "MUKAPE" }, reuseExistingServer: !process.env.CI, timeout: 20_000 },
+	],
 });

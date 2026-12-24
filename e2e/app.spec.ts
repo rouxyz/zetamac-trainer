@@ -259,3 +259,156 @@ test("standard games stay plain Zetamac: no pace bar and no method hints", async
 	await expect(page.locator(".g-input")).toHaveClass(/wrong/);
 	await expect(page.locator(".g-hint")).toHaveText("");
 });
+
+test.describe("accounts", () => {
+	const PASSWORD = "seven green kettles";
+	const uniqueName = () => `u${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
+
+	async function fillSignUp(page: Page, name: string, o: { again?: string; letters?: string } = {}) {
+		await page.getByLabel("Username").fill(name);
+		await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+		await page.getByLabel("Confirm password").fill(o.again ?? PASSWORD);
+		await expect(page.locator(".captcha")).toHaveAttribute("src", /^data:image/);
+		await page.getByLabel("Type the letters in the picture").fill(o.letters ?? "mukape");
+		await page.locator("form").getByRole("button", { name: "Create account" }).click();
+	}
+	async function logIn(page: Page, name: string, password = PASSWORD) {
+		await page.goto("/#/account");
+		await page.getByRole("button", { name: "Log in" }).first().click();
+		await page.getByLabel("Username").fill(name);
+		await page.getByLabel("Password", { exact: true }).fill(password);
+		await page.locator("form").getByRole("button", { name: "Log in" }).click();
+	}
+	const games = (page: Page) => page.locator('#app a[href^="#/history/"]:not([href$="compare"])');
+	async function playOne(page: Page, n: number) {
+		await page.goto("/#/home");
+		await page.getByRole("button", { name: "Start" }).first().click();
+		await answer(page, n);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("Saved");
+		await page.getByRole("button", { name: "Done" }).click();
+	}
+	const synced = async (page: Page) => {
+		await page.goto("/#/account");
+		await page.getByRole("button", { name: "Sync now" }).click();
+		await expect(page.getByRole("status").filter({ hasText: "Up to date" })).toBeVisible();
+	};
+
+	test("a game played on one device appears on another, both ways, and so does deleting it", async ({ page, browser }) => {
+		const name = uniqueName();
+		await playOne(page, 4);
+		await page.goto("/#/settings");
+		await page.getByRole("link", { name: /Same progress on every device/ }).click();
+		await fillSignUp(page, name);
+		await expect(page.locator("#app h1")).toHaveText(name);
+		await expect(page.locator("#app")).toContainText("Up to date");
+
+		const other = await (await browser.newContext()).newPage();
+		other.on("dialog", (d) => d.accept());
+		page.on("dialog", (d) => d.accept());
+		await other.goto("http://localhost:4173/#/home");
+		await other.getByRole("link", { name: "Log in to your account" }).click();
+		await other.goto("http://localhost:4173/#/account/login");
+		await other.getByLabel("Username").fill(name.toUpperCase());
+		await other.getByLabel("Password", { exact: true }).fill(PASSWORD);
+		await other.locator("form").getByRole("button", { name: "Log in" }).click();
+		await expect(other.locator("#app h1")).toHaveText(name);
+		await other.goto("http://localhost:4173/#/history");
+		await expect(games(other)).toHaveCount(1);
+
+		// Played on the second device; it goes up by itself.
+		await playOne(other, 3);
+		await expect(async () => {
+			await synced(page);
+			await page.goto("/#/history");
+			await expect(games(page)).toHaveCount(2, { timeout: 500 });
+		}).toPass({ timeout: 8000 });
+
+		await games(page).first().click();
+		await page.getByRole("button", { name: "Delete session" }).click();
+		await expect(games(page)).toHaveCount(1);
+		await synced(page);
+		await other.goto("http://localhost:4173/#/account");
+		await other.getByRole("button", { name: "Sync now" }).click();
+		await expect(other.locator("#app")).toContainText("Up to date");
+		await other.goto("http://localhost:4173/#/history");
+		await expect(games(other)).toHaveCount(1);
+		// Still logged in after closing and opening the app.
+		await other.reload();
+		await other.goto("http://localhost:4173/#/account");
+		await expect(other.locator("#app h1")).toHaveText(name);
+		await other.context().close();
+	});
+
+	test("sign-up checks the form, the letters and the name; a wrong password is refused", async ({ page }) => {
+		const name = uniqueName();
+		await page.goto("/#/account");
+		await fillSignUp(page, name, { again: "something else" });
+		await expect(page.getByRole("alert")).toContainText("not the same");
+		await fillSignUp(page, name, { letters: "wrongs" });
+		await expect(page.getByRole("alert")).toContainText("letters did not match");
+		await expect(page.getByLabel("Type the letters in the picture")).toHaveValue("");
+		await fillSignUp(page, name);
+		await expect(page.locator("#app h1")).toHaveText(name);
+		page.on("dialog", (d) => d.accept());
+		await page.getByRole("button", { name: "Log out", exact: true }).click();
+		await logIn(page, name, "not my password");
+		await expect(page.getByRole("alert")).toContainText("Wrong username or password");
+		await page.getByRole("button", { name: "Create account" }).click();
+		await fillSignUp(page, name);
+		await expect(page.getByRole("alert")).toContainText("taken");
+		await logIn(page, name);
+		await expect(page.locator("#app h1")).toHaveText(name);
+	});
+
+	test("changing the password logs the other device out without losing its games", async ({ page, browser }) => {
+		const name = uniqueName();
+		await page.goto("/#/account");
+		await fillSignUp(page, name);
+		await expect(page.locator("#app h1")).toHaveText(name);
+		const ctx = await browser.newContext({ baseURL: "http://localhost:4173" });
+		const other = await ctx.newPage();
+		await logIn(other, name);
+		await expect(other.locator("#app h1")).toHaveText(name);
+		await page.getByLabel("Current password").fill(PASSWORD);
+		await page.getByLabel("New password", { exact: true }).fill("eleven blue lamps");
+		await page.getByLabel("Confirm new password").fill("eleven blue lamps");
+		await page.getByRole("button", { name: "Change password" }).click();
+		await expect(page.locator("#toast")).toContainText("Password changed");
+		await playOne(other, 3);
+		await other.goto("/#/account");
+		await expect(other.locator("#app")).toContainText("has been logged out");
+		await other.getByLabel("Password", { exact: true }).fill("eleven blue lamps");
+		await other.locator("form").getByRole("button", { name: "Log in" }).click();
+		await expect(other.locator("#app")).toContainText("Up to date");
+		await synced(page);
+		await page.goto("/#/history");
+		await expect(games(page)).toHaveCount(1);
+		await ctx.close();
+	});
+
+	test("log out and clear leaves nothing behind; deleting the account keeps this device's games", async ({ page }) => {
+		const name = uniqueName();
+		page.on("dialog", (d) => d.accept());
+		await playOne(page, 3);
+		await page.goto("/#/account");
+		await fillSignUp(page, name);
+		await expect(page.locator("#app h1")).toHaveText(name);
+		await page.getByRole("button", { name: "Log out and clear this device" }).click();
+		await expect(page.locator("#toast")).toContainText("Logged out");
+		await page.goto("/#/history");
+		await expect(page.locator("#app")).toContainText("No sessions yet");
+		await logIn(page, name);
+		await expect(page.locator("#app h1")).toHaveText(name);
+		await page.goto("/#/history");
+		await expect(games(page)).toHaveCount(1);
+		await page.goto("/#/account");
+		await page.locator("form").filter({ has: page.getByRole("button", { name: "Delete account" }) }).getByLabel("Password").fill(PASSWORD);
+		await page.getByRole("button", { name: "Delete account" }).click();
+		await expect(page.locator("#toast")).toContainText("Account deleted");
+		await page.goto("/#/history");
+		await expect(games(page)).toHaveCount(1);
+		await logIn(page, name);
+		await expect(page.getByRole("alert")).toContainText("Wrong username or password");
+	});
+});

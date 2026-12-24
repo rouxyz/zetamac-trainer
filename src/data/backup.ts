@@ -30,8 +30,13 @@ export function makeBackup(
 		app,
 		sessions,
 		questions,
-		settings,
+		settings: onlySettings(settings),
 	};
+}
+
+/** Backups carry the app settings and nothing else: never an account's log-in or keys. */
+function onlySettings(all: Record<string, unknown>): Record<string, unknown> {
+	return isObj(all.settings) ? { settings: all.settings } : {};
 }
 
 const OPS: Op[] = ["add", "sub", "mul", "div"];
@@ -120,6 +125,6 @@ export function parseBackup(text: string): ImportResult {
 		ok: true,
 		sessions: data.sessions as SessionRecord[],
 		questions,
-		settings: isObj(data.settings) ? data.settings : {},
+		settings: isObj(data.settings) ? onlySettings(data.settings) : {},
 	};
 }

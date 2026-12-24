@@ -3,6 +3,7 @@
 
 import { median } from "../../core/stats";
 import type { SessionRecord } from "../../core/types";
+import { accountsAvailable, status } from "../../account/account";
 import type { Coach } from "../../engine/coach";
 import { trajectoryChart } from "../charts";
 import { h, mount } from "../dom";
@@ -127,6 +128,7 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 				? `${week.length} session${week.length === 1 ? "" : "s"} and ${week.reduce((a, s) => a + s.attempted, 0)} questions in the last 7 days.`
 				: "No games yet. Tap Start for a standard two-minute game.",
 		),
+		!d.sessions.length && accountsAvailable() && !status() ? h("p", { class: "small" }, "Played on another device? ", h("a", { class: "link", href: "#/account/login" }, "Log in to your account")) : null,
 	);
 }
 

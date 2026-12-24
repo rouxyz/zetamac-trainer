@@ -93,9 +93,50 @@ export async function getSession(id: string): Promise<SessionRecord | undefined>
 	return (await req(db.transaction("sessions").objectStore("sessions").get(id))) as SessionRecord | undefined;
 }
 
+/**
+ * With an account, keep the ids of games the user deleted until the server has heard
+ * about them (src/account/sync.ts). Same transaction as the deletion itself. `keep`
+ * holds ids that are being put back.
+ */
+function noteDeletions(tx: IDBTransaction, ids: "all" | readonly string[], keep: ReadonlySet<string> = new Set()): void {
+	const kv = tx.objectStore("kv");
+	const add = (gone: readonly string[]) => {
+		const old = kv.get("deletions");
+		old.onsuccess = () => kv.put([...new Set([...((old.result as string[] | undefined) ?? []), ...gone])].filter((id) => !keep.has(id)), "deletions");
+	};
+	const account = kv.get("account");
+	account.onsuccess = () => {
+		if (!account.result) return;
+		if (ids !== "all") return add(ids);
+		// Still there: requests in one transaction run in the order they were made.
+		allKeys!.onsuccess = () => add(allKeys!.result as string[]);
+	};
+	const allKeys = ids === "all" ? tx.objectStore("sessions").getAllKeys() : null;
+}
+
+export async function deletions(): Promise<string[]> {
+	return (await kvGet<string[]>("deletions")) ?? [];
+}
+
+/** The server knows about these; forget them, keeping any added meanwhile. */
+export async function deletionsDone(ids: readonly string[]): Promise<void> {
+	const db = await openDb();
+	const tx = db.transaction("kv", "readwrite");
+	const kv = tx.objectStore("kv");
+	const old = kv.get("deletions");
+	old.onsuccess = () => kv.put(((old.result as string[] | undefined) ?? []).filter((id) => !ids.includes(id)), "deletions");
+	await done(tx);
+}
+
+export async function sessionIds(): Promise<string[]> {
+	const db = await openDb();
+	return (await req(db.transaction("sessions").objectStore("sessions").getAllKeys())) as string[];
+}
+
 export async function deleteSession(id: string): Promise<void> {
 	const db = await openDb();
-	const tx = db.transaction(["sessions", "questions"], "readwrite");
+	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
+	noteDeletions(tx, [id]);
 	tx.objectStore("sessions").delete(id);
 	// Delete inside the request callback (not after an await) so the transaction
 	// is guaranteed to still be active in every engine.
@@ -106,10 +147,26 @@ export async function deleteSession(id: string): Promise<void> {
 	await done(tx);
 }
 
+/** Several sessions at once, on word from another device (so not noted as a deletion here). */
+export async function dropSessions(ids: readonly string[]): Promise<void> {
+	const db = await openDb();
+	const tx = db.transaction(["sessions", "questions"], "readwrite");
+	const qs = tx.objectStore("questions");
+	for (const id of ids) {
+		tx.objectStore("sessions").delete(id);
+		const keysReq = qs.index("sessionId").getAllKeys(IDBKeyRange.only(id));
+		keysReq.onsuccess = () => {
+			for (const k of keysReq.result) qs.delete(k);
+		};
+	}
+	await done(tx);
+}
+
 /** Delete all sessions and questions; keep settings. */
 export async function clearHistory(): Promise<void> {
 	const db = await openDb();
-	const tx = db.transaction(["sessions", "questions"], "readwrite");
+	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
+	noteDeletions(tx, "all");
 	tx.objectStore("sessions").clear();
 	tx.objectStore("questions").clear();
 	await done(tx);
@@ -135,6 +192,13 @@ export async function kvSet(key: string, value: unknown): Promise<void> {
 	await done(tx);
 }
 
+export async function kvDelete(key: string): Promise<void> {
+	const db = await openDb();
+	const tx = db.transaction("kv", "readwrite");
+	tx.objectStore("kv").delete(key);
+	await done(tx);
+}
+
 export async function kvAll(): Promise<Record<string, unknown>> {
 	const db = await openDb();
 	const store = db.transaction("kv").objectStore("kv");
@@ -153,6 +217,7 @@ export async function bulkPut(
 ): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
+	noteDeletions(tx, replace ? "all" : [], new Set(sessions.map((s) => s.id)));
 	if (replace) for (const s of ["sessions", "questions"]) tx.objectStore(s).clear();
 	for (const s of sessions) tx.objectStore("sessions").put(s);
 	for (const q of questions) tx.objectStore("questions").put(q);

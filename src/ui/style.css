@@ -640,6 +640,41 @@ td:first-child {
 	margin: 0 0 12px;
 }
 
+/* Account forms */
+.account-form {
+	margin-top: 16px;
+}
+
+.stack {
+	display: block;
+	margin-bottom: 12px;
+	font-size: 14px;
+}
+
+.stack input {
+	display: block;
+	width: 100%;
+	height: 44px;
+	margin-top: 5px;
+	padding: 0 12px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg);
+	font-size: 16px; /* no iOS auto-zoom */
+}
+
+.captcha {
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	max-width: 70%;
+	height: auto;
+	aspect-ratio: 3;
+}
+
+.btn:disabled {
+	opacity: 0.6;
+}
+
 /* Results overlay and modals */
 #overlay {
 	position: fixed;

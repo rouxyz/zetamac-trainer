@@ -1,6 +1,6 @@
 # Architecture
 
-Zetadrill is a static, local-first PWA. There is no backend, no account and no network dependency at runtime. Once the files are cached, everything works offline: playing, question generation, analysis, history and backup. `RESEARCH.md` explains why this stack was chosen.
+Zetadrill is a static, local-first PWA with no network dependency at runtime. An optional account adds a small server that holds an encrypted copy for other devices (see Accounts and syncing). Once the files are cached, everything works offline: playing, question generation, analysis, history and backup. `RESEARCH.md` explains why this stack was chosen.
 
 ```
 index.html               static shell + the game layer (always in the DOM, so focus works instantly)
@@ -24,6 +24,11 @@ src/
     planner.ts           sessions the user picks by hand, and calibration
     sampler.ts           plan → next question: re-tests, pace target, in-session adaptation
     insights.ts          post-session, weekly and monthly reports
+  account/
+    crypto.ts            password → keys; encrypting and compressing games
+    sync.ts              the sync algorithm, independent of browser and server
+    account.ts           create, log in, log out, and when to sync
+    api.ts               requests and error messages
   data/
     db.ts                IndexedDB wrapper (sessions, questions, kv)
     backup.ts            JSON export/import + validation
@@ -33,8 +38,9 @@ src/
     store.ts             settings + cached history/profile, invalidated on every write
     charts.ts            SVG line/bar/scatter and the trajectory chart, with tooltips and table views
     sw-client.ts         service-worker registration and update prompt
-    views/               home, progress, play setup, train, stats (lazy chunk), history, settings
+    views/               home, progress, account, play setup, train, stats (lazy chunk), history, settings
   main.ts                boot, tab bar, hash router
+server/                  account server: accounts.ts (logic), captcha.ts, worker.ts (Cloudflare entry), dev.ts (local)
 sw.template.js           service worker; vite.config.ts injects the precache list + version
 tests/                   Vitest: core, engine (with a simulated player), data (fake-indexeddb)
 e2e/                     Playwright: gameplay, timer, negatives, offline, adaptive, backup
@@ -46,7 +52,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 |---|---|---|---|
 | `sessions` | `id` (UUID) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted and fatigue flags, settings or plan. |
 | `questions` | `"<sessionId>:<idx>"` | `sessionId`, `shownAt` | One `QuestionRecord` per attempted question (see `ADAPTIVE_ENGINE.md` §1). |
-| `kv` | string | – | `settings`, plus `draft` (answers of a game in progress, written when the app is backgrounded). |
+| `kv` | string | – | `settings`, `draft` (answers of a game in progress, written when the app is backgrounded), and with an account `account`, `owner`, `settingsAt` and `deletions`. Only `settings` goes into a backup file. |
 
 **Storage rules:**
 - **Integrity.** A finished game is written in **one transaction** (session plus all its questions), with stable ids. A retry, or importing the same backup twice, can never create duplicates.
@@ -78,6 +84,23 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - **Keeping focus.** Any tap on the game screen re-focuses the field inside that tap. `touchmove` is cancelled, and the body is `position: fixed` during play.
 - **Keyboard layout.** The game layer's height and top follow `visualViewport`, so the problem stays centred in the area above the keyboard.
 - **No zoom.** The input font is at least 16 px.
+
+## Accounts and syncing
+
+**Keys.** The device stretches the password (PBKDF2, 600,000 rounds, salted with the username) and splits the result into two unrelated keys. One is sent as proof of log-in, and the server stores only a salted hash of it. The other never leaves the device: it unlocks a random data key, which encrypts the games. Changing the password re-locks the data key, so nothing has to be uploaded again. A forgotten password cannot be recovered.
+
+**What is synced.** Each game with its questions is one item, compressed and encrypted (AES-GCM, bound to its id). Settings are one more item, newest wins; the theme stays with the device. Ratings, forecasts and goals are not synced because every device rebuilds them from the games.
+
+**Algorithm (`sync.ts`).** The server numbers items per account as they arrive. A device asks for everything after the last number it saw, then sends what the server lacks. Rules that keep games safe:
+- Games are stored before they are noted as synced, so a crash can only cause a repeat, never a loss.
+- Only games the user deleted are deleted elsewhere. The ids are recorded in the same transaction as the deletion. Any other missing game is fetched again.
+- A deleted game stays deleted, even if an old device still has a copy. Importing it from a backup brings it back on that device only.
+
+`tests/sync.test.ts` runs three devices through hundreds of random steps with lost requests, lost answers and crashes.
+
+**When.** After each game, on opening or returning to the app, on reconnecting, and never during a game.
+
+**Limits.** Log-in attempts are limited per name and per address, sign-ups and captchas per address, and accounts in total. A captcha picture works once. It deters casual bots; it would not stop a determined one.
 
 ## Offline and updates
 

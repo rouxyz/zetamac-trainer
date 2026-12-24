@@ -4,7 +4,7 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
-**Unit tests: `tests/`, Vitest, 75 tests.**
+**Unit tests: `tests/`, Vitest, 101 tests.**
 
 | File | Covers |
 |---|---|
@@ -25,6 +25,8 @@
 | | **Problem book** scheduling. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work. |
 | | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
 | `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
+| `server.test.ts` | **Account server** over SQLite: unique names, right and wrong passwords, one try per captcha, guessing limits, password change, deletion, separate accounts, paging, malformed uploads, other sites. |
+| `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes and hundreds of random steps. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected; skill tags are recomputed. |
 
@@ -38,6 +40,7 @@
 - export → reset → import (replace) restoring the data;
 - every tab rendering without errors;
 - the Progress page, and the forecast moving with the planned days per week;
+- accounts, with two browsers as two devices: sign-up checks, log-in, games and deletions crossing over, password change, log-out and account deletion;
 - a coach session: pace bar, first step after a miss, the miss coming back, and the report;
 - standard games showing none of that help.
 
@@ -61,6 +64,11 @@ Record the date, iOS version and result for each item.
 **Coach sessions:**
 - [ ] The pace bar drains smoothly under the answer box and does not push the layout around.
 - [ ] After a miss, the "Try …" line is readable above the keypad.
+
+**Account:**
+- [ ] The phone offers to save the new password, and fills it in at log-in.
+- [ ] A game played on the phone appears on another device, and the other way round.
+- [ ] A game played in Airplane mode appears on the other device after reconnecting.
 
 **Interruptions:**
 - [ ] Mid-game, switch apps for 10 s and return: the game shows Paused, the timer did not run, and a tap resumes with the keyboard.

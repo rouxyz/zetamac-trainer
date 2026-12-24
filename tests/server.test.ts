@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import { captchaSvg, captchaWord } from "../server/captcha";
+import { localDatabase } from "../server/dev";
+import { createWorker, type Env, MAX_PUSH } from "../server/accounts";
+
+const SITE = "https://example.test";
+const key = (n: number) => n.toString(16).padStart(64, "0");
+
+function server(over: Partial<Env> = {}) {
+	const env: Env = { DB: localDatabase(), ORIGINS: SITE, ...over };
+	const worker = createWorker(() => "MUKAPE");
+	const post = async (path: string, body: unknown = {}, o: { token?: string; ip?: string; origin?: string } = {}) => {
+		const r = await worker.fetch(
+			new Request(`https://api.test${path}`, { method: "POST", body: JSON.stringify(body), headers: { Origin: o.origin ?? SITE, "CF-Connecting-IP": o.ip ?? "1.1.1.1", ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) } }),
+			env,
+		);
+		return { status: r.status, data: (await r.json()) as Record<string, any>, headers: r.headers };
+	};
+	const captcha = async (answer = "mukape", ip?: string) => ({ token: (await post("/captcha", {}, { ip })).data.token as string, answer });
+	const signup = async (username: string, auth = key(1), ip?: string) => post("/signup", { username, auth, key: "d3JhcHBlZA==", captcha: await captcha("mukape", ip) }, { ip });
+	return { post, captcha, signup, env };
+}
+
+describe("captcha", () => {
+	it("makes a word-like code and a picture that does not contain it as text", () => {
+		for (let i = 0; i < 50; i++) {
+			const w = captchaWord();
+			expect(w).toMatch(/^([CHJKLMNPTWXY][AEU]){3}$/);
+			const svg = captchaSvg(w);
+			expect(svg).toMatch(/^<svg [^>]+><path d="[ML0-9. -]+" [^>]+\/><\/svg>$/);
+			expect(captchaSvg(w)).not.toBe(svg);
+		}
+	});
+
+	it("lets each picture be tried once, right or wrong, and forgives case and spaces", async () => {
+		const s = server();
+		const good = await s.captcha(" Mu Kape ");
+		const make = (username: string, captcha: unknown) => s.post("/signup", { username, auth: key(1), key: "AA==", captcha });
+		expect((await make("ada", good)).status).toBe(200);
+		expect((await make("bob", good)).data.error).toBe("captcha");
+		const c = await s.captcha("WRONGS");
+		expect((await make("bob", c)).data.error).toBe("captcha");
+		expect((await make("bob", { ...c, answer: "MUKAPE" })).data.error).toBe("captcha");
+		for (const bad of [undefined, {}, { token: "x", answer: "MUKAPE" }, { token: `9999999999999.${"a".repeat(24)}.${"b".repeat(64)}`, answer: "MUKAPE" }]) expect((await make("bob", bad)).data.error).toBe("captcha");
+	});
+});
+
+describe("accounts", () => {
+	it("keeps usernames unique whatever the capitals, and rejects odd ones", async () => {
+		const s = server();
+		expect((await s.signup("Ada_1")).data.username).toBe("ada_1");
+		expect((await s.signup("ADA_1", key(2))).data.error).toBe("taken");
+		for (const u of ["ab", "a b c", "x".repeat(21), "naïve", "", null]) expect((await s.signup(u as string)).data.error).toBe("bad_username");
+	});
+
+	it("logs in only with the right key, and answers the same for a wrong name", async () => {
+		const s = server();
+		await s.signup("ada");
+		const ok = await s.post("/login", { username: "ADA", auth: key(1) });
+		expect(ok.data).toMatchObject({ username: "ada", key: "d3JhcHBlZA==" });
+		expect(ok.data.token).toMatch(/^[0-9a-f]{64}$/);
+		const wrong = await s.post("/login", { username: "ada", auth: key(2) });
+		const nobody = await s.post("/login", { username: "nobody", auth: key(2) });
+		expect([wrong.status, wrong.data]).toEqual([nobody.status, nobody.data]);
+		expect(wrong.data.error).toBe("wrong_login");
+	});
+
+	it("slows down password guessing, without locking the owner out elsewhere", async () => {
+		const s = server();
+		await s.signup("ada");
+		const codes: string[] = [];
+		for (let i = 0; i < 17; i++) codes.push((await s.post("/login", { username: "ada", auth: key(9) }, { ip: "6.6.6.6" })).data.error);
+		expect(codes[14]).toBe("wrong_login");
+		expect(codes[15]).toBe("slow_down");
+		expect((await s.post("/login", { username: "ada", auth: key(1) }, { ip: "2.2.2.2" })).status).toBe(200);
+	});
+
+	it("stores neither tokens nor log-in keys as sent", async () => {
+		const s = server();
+		const { token } = (await s.signup("ada", key(123456))).data;
+		const rows = JSON.stringify([(await s.env.DB.prepare("SELECT * FROM users").all()).results, (await s.env.DB.prepare("SELECT * FROM tokens").all()).results]);
+		expect(rows).not.toContain(token);
+		expect(rows).not.toContain(key(123456));
+		expect(JSON.stringify((await s.env.DB.prepare("SELECT * FROM hits").all()).results)).not.toContain("1.1.1.1");
+	});
+
+	it("changing the password logs other devices out; log-out and deletion work", async () => {
+		const s = server();
+		const a = (await s.signup("ada")).data.token;
+		const b = (await s.post("/login", { username: "ada", auth: key(1) })).data.token;
+		expect((await s.post("/password", { auth: key(5), newAuth: key(2), newKey: "BB==" }, { token: a })).data.error).toBe("wrong_password");
+		expect((await s.post("/password", { auth: key(1), newAuth: key(2), newKey: "BB==" }, { token: a })).status).toBe(200);
+		expect((await s.post("/sync", {}, { token: b })).data.error).toBe("logged_out");
+		expect((await s.post("/sync", {}, { token: a })).status).toBe(200);
+		expect((await s.post("/login", { username: "ada", auth: key(1) })).data.error).toBe("wrong_login");
+		const c = (await s.post("/login", { username: "ada", auth: key(2) })).data;
+		expect(c.key).toBe("BB==");
+		await s.post("/logout", {}, { token: c.token });
+		expect((await s.post("/sync", {}, { token: c.token })).data.error).toBe("logged_out");
+		await s.post("/sync", { push: [{ id: "g", blob: "AAAA" }] }, { token: a });
+		expect((await s.post("/delete", { auth: key(1) }, { token: a })).data.error).toBe("wrong_password");
+		expect((await s.post("/delete", { auth: key(2) }, { token: a })).status).toBe(200);
+		expect((await s.env.DB.prepare("SELECT (SELECT COUNT(*) FROM users) + (SELECT COUNT(*) FROM items) + (SELECT COUNT(*) FROM tokens) AS n").first<{ n: number }>())!.n).toBe(0);
+		expect((await s.signup("ada")).status).toBe(200);
+	});
+
+	it("stops at the account cap", async () => {
+		const s = server({ MAX_USERS: "2" });
+		await s.signup("one");
+		await s.signup("two");
+		expect((await s.signup("three")).data.error).toBe("full");
+	});
+});
+
+describe("item store", () => {
+	it("keeps accounts apart, pages through items in order, and never revives a deleted one", async () => {
+		const s = server();
+		const a = (await s.signup("ada")).data.token;
+		const b = (await s.signup("bob", key(2))).data.token;
+		for (let n = 0; n < 6; n++) await s.post("/sync", { since: 0, push: Array.from({ length: MAX_PUSH }, (_, i) => ({ id: `g${n}-${i}`, blob: "AAAA" })) }, { token: a });
+		expect((await s.post("/sync", { since: 0 }, { token: b })).data).toEqual({ items: [], cursor: 0, more: false });
+		const p1 = (await s.post("/sync", { since: 0 }, { token: a })).data;
+		const p2 = (await s.post("/sync", { since: p1.cursor }, { token: a })).data;
+		expect([p1.items.length, p1.more, p2.items.length, p2.more]).toEqual([200, true, 40, false]);
+		expect([...p1.items, ...p2.items].map((x: { seq: number }) => x.seq)).toEqual(Array.from({ length: 240 }, (_, i) => i + 1));
+		const del = (await s.post("/sync", { since: p2.cursor, push: [{ id: "g0-0", blob: null }] }, { token: a })).data;
+		expect(del.items).toEqual([{ id: "g0-0", seq: 241, blob: null }]);
+		const back = (await s.post("/sync", { since: del.cursor, push: [{ id: "g0-0", blob: "BBBB" }] }, { token: a })).data;
+		expect(back.items).toEqual([]);
+	});
+
+	it("refuses malformed or oversized uploads and other sites", async () => {
+		const s = server();
+		const { token } = (await s.signup("ada")).data;
+		for (const push of [[{ id: "", blob: "AAAA" }], [{ id: "x", blob: "<b>" }], [{ id: "x", blob: "A".repeat(200_001) }], [{ id: "x" }], Array(MAX_PUSH + 1).fill({ id: "x", blob: "AAAA" })]) expect((await s.post("/sync", { push }, { token })).status, JSON.stringify(push).slice(0, 60)).toBe(400);
+		expect((await s.post("/sync", {}, { token, origin: "https://evil.test" })).data.error).toBe("bad_origin");
+		expect((await s.post("/sync", {}, { token })).headers.get("Access-Control-Allow-Origin")).toBe(SITE);
+		expect((await s.post("/sync", {}, {})).status).toBe(401);
+		expect((await s.post("/nothing")).status).toBe(404);
+	});
+});

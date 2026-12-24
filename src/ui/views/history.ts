@@ -4,6 +4,7 @@
 import { OP_LABEL } from "../../core/skills";
 import { fmtPct, fmtSec } from "../../core/stats";
 import type { Op, QuestionRecord, SessionRecord } from "../../core/types";
+import { status } from "../../account/account";
 import { deleteSession } from "../../data/db";
 import { statsOf } from "../../engine/insights";
 import { fmtDate, fmtDuration, h, mount, toast } from "../dom";
@@ -133,7 +134,7 @@ function renderDetail(root: HTMLElement, s: SessionRecord, qs: QuestionRecord[])
 				type: "button",
 				style: "margin-top:24px",
 				onclick: async () => {
-					if (!confirm("Delete this session and its questions? This cannot be undone.")) return;
+					if (!confirm(`Delete this session and its questions${status() ? " on all your devices" : ""}? This cannot be undone.`)) return;
 					await deleteSession(s.id);
 					invalidate();
 					toast("Session deleted");

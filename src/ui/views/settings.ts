@@ -1,10 +1,12 @@
 // Settings: theme, game feedback, adaptive challenge, backup/restore, resets,
 // storage status and install instructions.
 
+import { accountsAvailable, forgetAccount, status } from "../../account/account";
 import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, kvAll } from "../../data/db";
 import { makeBackup, parseBackup } from "../../data/backup";
 import { chips, h, mount, toast } from "../dom";
 import { APP_VERSION, type Challenge, DEFAULT_SETTINGS, invalidate, loadSettings, saveSettings, store, type Theme } from "../store";
+import { accountLine } from "./account";
 import { checkForUpdate } from "../sw-client";
 
 export function renderSettings(root: HTMLElement): void {
@@ -22,6 +24,12 @@ export function renderSettings(root: HTMLElement): void {
 	mount(
 		root,
 		h("h1", null, "Settings"),
+		accountsAvailable()
+			? [
+					h("h2", null, "Account"),
+					h("a", { class: "item", href: "#/account" }, h("div", null, h("div", null, "Same progress on every device"), h("div", { class: "small muted" }, "Log in with a username and password")), h("span", { class: "muted" }, `${accountLine()} ›`)),
+				]
+			: null,
 		h("h2", null, "Appearance"),
 		chips<Theme>(
 			[
@@ -50,7 +58,13 @@ export function renderSettings(root: HTMLElement): void {
 		),
 		h("p", { class: "small muted" }, "Shifts the pace target in coach sessions, and how hard questions are in the sessions you pick yourself. Hard means a tighter pace and harder questions."),
 		h("h2", null, "Your data"),
-		h("p", { class: "small muted" }, "Everything stays on this device. Nothing is sent anywhere. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate)."),
+		h(
+			"p",
+			{ class: "small muted" },
+			status()
+				? "Your games are on this device and, encrypted, in your account. Keep a backup too: without your password, nobody can open the account."
+				: "Everything stays on this device. Nothing is sent anywhere. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate).",
+		),
 		h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: exportData }, "Export JSON"), importButton(false, redraw), importButton(true, redraw)),
 		storageInfo,
 		h("h2", null, "Reset"),
@@ -63,7 +77,7 @@ export function renderSettings(root: HTMLElement): void {
 					class: "btn danger",
 					type: "button",
 					onclick: async () => {
-						if (!confirm("Delete all games and statistics? Settings are kept. Export first if you may want them back.")) return;
+						if (!confirm(`Delete all games and statistics${status() ? " from your account and all your devices" : ""}? Settings are kept. Export first if you may want them back.`)) return;
 						await clearHistory();
 						invalidate();
 						store.plan = null;
@@ -78,7 +92,8 @@ export function renderSettings(root: HTMLElement): void {
 					class: "btn danger",
 					type: "button",
 					onclick: async () => {
-						if (!confirm("Erase everything, including settings? This cannot be undone.")) return;
+						if (!confirm(status() ? "Erase everything on this device and log out? Games already synced stay in your account." : "Erase everything, including settings? This cannot be undone.")) return;
+						await forgetAccount();
 						await clearAll();
 						invalidate();
 						store.settings = structuredClone(DEFAULT_SETTINGS);
@@ -129,7 +144,6 @@ async function describeStorage(): Promise<string> {
 
 async function exportData(): Promise<void> {
 	const backup = makeBackup(await allSessions(), await allQuestions(), await kvAll(), APP_VERSION);
-	delete (backup.settings as Record<string, unknown>).draft;
 	const blob = new Blob([JSON.stringify(backup)], { type: "application/json" });
 	const name = `zetadrill-backup-${new Date().toISOString().slice(0, 10)}.json`;
 	const file = new File([blob], name, { type: "application/json" });
@@ -164,12 +178,10 @@ function importButton(replace: boolean, redraw: () => void): HTMLElement {
 			return;
 		}
 		const msg = replace
-			? `Replace ALL current data with ${r.sessions.length} sessions from this backup?`
+			? `Replace ALL current data${status() ? ", in your account and on all your devices," : ""} with ${r.sessions.length} sessions from this backup?`
 			: `Merge ${r.sessions.length} sessions from this backup into your data? Sessions already present are kept once.`;
 		if (!confirm(msg)) return;
-		const settings = { ...r.settings };
-		delete settings.draft;
-		await bulkPut(r.sessions, r.questions, replace ? settings : null, replace);
+		await bulkPut(r.sessions, r.questions, replace ? r.settings : null, replace);
 		invalidate();
 		store.plan = null;
 		if (replace) {

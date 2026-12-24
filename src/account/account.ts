@@ -1,0 +1,231 @@
+// The account on this device: create, log in, log out, and when to sync. Everything
+// works without one; an account only adds a copy that other devices can fetch.
+
+import { validateSettings } from "../core/generate";
+import type { GameSettings, QuestionRecord } from "../core/types";
+import { allQuestions, allSessions, bulkPut, clearHistory, deletions, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, sessionIds } from "../data/db";
+import { isPlaying } from "../ui/play";
+import { adoptSettings, invalidate, onLocalChange, sharedSettings } from "../ui/store";
+import { ACCOUNTS_URL, ApiError, call } from "./api";
+import { deriveKeys, newDataKey, normaliseUsername, rewrapDataKey, supported, unwrapDataKey } from "./crypto";
+import { freshState, type Local, sync, type SyncState } from "./sync";
+
+interface Account {
+	username: string;
+	/** null once the server has logged this device out. */
+	token: string | null;
+	key: CryptoKey;
+	wrapped: string;
+	sync: SyncState;
+	lastSync: number | null;
+}
+
+export type Status = { username: string; loggedOut: boolean; busy: boolean; lastSync: number | null; error: unknown } | null;
+
+let account: Account | null = null;
+let busy: Promise<void> | null = null;
+let again = false;
+let lastError: unknown = null;
+let timer = 0;
+let listener: (received: boolean) => void = () => {};
+
+export const accountsAvailable = (): boolean => ACCOUNTS_URL !== "";
+export { supported };
+
+export function status(): Status {
+	return account && { username: account.username, loggedOut: account.token === null, busy: busy !== null, lastSync: account.lastSync, error: lastError };
+}
+
+/** Called after every sync; `received` means games or settings on this device changed. */
+export function onSync(fn: (received: boolean) => void): void {
+	listener = fn;
+}
+
+const local = (a: Account): Local => ({
+	ids: sessionIds,
+	async load(ids) {
+		if (ids.length === 0) return [];
+		const want = new Set(ids);
+		const [sessions, questions] = await Promise.all([allSessions(), allQuestions()]);
+		const by = new Map<string, QuestionRecord[]>(ids.map((id) => [id, []]));
+		for (const q of questions) by.get(q.sessionId)?.push(q);
+		return sessions.filter((s) => want.has(s.id)).map((session) => ({ session, questions: by.get(session.id)! }));
+	},
+	add: (games) => bulkPut(games.map((g) => g.session), games.flatMap((g) => g.questions), null, false),
+	remove: dropSessions,
+	settings: async () => ({ at: (await kvGet<number>("settingsAt")) ?? 0, values: sharedSettings() }),
+	async applySettings(s) {
+		const v = s.values as { game?: GameSettings };
+		if (v.game && validateSettings(v.game) !== null) return;
+		await adoptSettings(s.values, s.at);
+	},
+	deletions,
+	deletionsDone,
+	async saveState(s) {
+		if (account !== a) return; // logged out meanwhile
+		a.sync = s;
+		await kvSet("account", a);
+	},
+});
+
+/** Sync now. Calls made while one is running are answered by one more run after it. */
+export function syncNow(): Promise<void> {
+	clearTimeout(timer);
+	timer = 0;
+	if (busy) {
+		again = true;
+		return busy;
+	}
+	const a = account;
+	if (!a?.token) return Promise.resolve();
+	const token = a.token;
+	busy = (async () => {
+		let received = false;
+		try {
+			do {
+				again = false;
+				const r = await sync(a.sync, a.key, token, local(a), call);
+				received ||= r.received;
+			} while (again && account === a);
+			lastError = null;
+			if (account === a) {
+				a.lastSync = Date.now();
+				await kvSet("account", a);
+			}
+		} catch (e) {
+			lastError = e;
+			if (e instanceof ApiError && e.code === "logged_out" && account === a) {
+				a.token = null;
+				await kvSet("account", a);
+			} else if (!(e instanceof ApiError)) console.error("sync failed", e);
+		} finally {
+			busy = null;
+			if (received) invalidate(true);
+			listener(received);
+		}
+	})();
+	return busy;
+}
+
+/** Sync soon; several changes in a row make one request. Never during a game. */
+export function syncSoon(ms = 400): void {
+	if (!account?.token) return;
+	clearTimeout(timer);
+	timer = window.setTimeout(() => {
+		timer = 0;
+		if (isPlaying()) syncSoon(5000);
+		else if (navigator.onLine !== false) void syncNow();
+	}, ms);
+}
+
+/** Load the account and keep it in step from now on. Call once at start. */
+export async function startAccount(): Promise<void> {
+	if (!accountsAvailable()) return;
+	account = (await kvGet<Account>("account")) ?? null;
+	onLocalChange(() => syncSoon());
+	window.addEventListener("online", () => syncSoon(300));
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "visible") syncSoon(300);
+		// Leaving with a change still waiting: send it while there is time.
+		else if (timer && !isPlaying()) void syncNow();
+	});
+	syncSoon(300);
+}
+
+async function begin(a: Account): Promise<void> {
+	account = a;
+	lastError = null;
+	await kvSet("account", a);
+	await kvSet("owner", a.username);
+	await syncNow();
+}
+
+/** Games on this device that were last in someone else's account, or null if there is no clash. */
+export async function otherOwner(username: string): Promise<{ owner: string; games: number } | null> {
+	const owner = await kvGet<string>("owner");
+	if (!owner || owner === normaliseUsername(username)) return null;
+	const games = (await sessionIds()).length;
+	return games ? { owner, games } : null;
+}
+
+export async function signUp(username: string, password: string, captcha: { token: string; answer: string }, replace = false): Promise<void> {
+	const keys = await deriveKeys(username, password);
+	const { key, wrapped } = await newDataKey(keys.wrap);
+	const r = await call<{ username: string; token: string }>("/signup", { username, auth: keys.auth, key: wrapped, captcha });
+	if (replace) await clearHistory();
+	await kvDelete("deletions");
+	if (replace) invalidate(true);
+	// This device's settings are the account's first ones.
+	if (!(await kvGet<number>("settingsAt"))) await kvSet("settingsAt", Date.now());
+	await begin({ username: r.username, token: r.token, key, wrapped, sync: freshState(), lastSync: null });
+}
+
+/** `replace`: drop the games on this device first (they belong to another account). */
+export async function logIn(username: string, password: string, replace = false): Promise<void> {
+	const keys = await deriveKeys(username, password);
+	const r = await call<{ username: string; token: string; key: string }>("/login", { username, auth: keys.auth });
+	const key = await unwrapDataKey(keys.wrap, r.key);
+	// The same account again, after the server logged this device out: carry on where it was.
+	const before = account?.username === r.username ? account : null;
+	if (replace) await clearHistory();
+	// Otherwise, whatever was deleted before this login has nothing to do with this account.
+	if (!before) {
+		await kvDelete("deletions");
+		// Settings follow the account, not whatever this device happened to have.
+		await kvDelete("settingsAt");
+	}
+	invalidate(true);
+	await begin({ username: r.username, token: r.token, key, wrapped: r.key, sync: before?.sync ?? freshState(), lastSync: before?.lastSync ?? null });
+}
+
+/** With `clear`, unsent games are sent first and nothing is removed if that fails. */
+export async function logOut(clear: boolean): Promise<void> {
+	const a = account;
+	if (!a) return;
+	if (clear) {
+		if (!a.token) throw new ApiError("logged_out");
+		await syncNow();
+		if (lastError) throw lastError;
+	}
+	account = null;
+	clearTimeout(timer);
+	await kvDelete("account");
+	if (clear) {
+		await clearHistory();
+		await kvDelete("deletions");
+		await kvDelete("owner");
+		invalidate(true);
+	}
+	if (a.token) await call("/logout", {}, a.token).catch(() => {}); // offline: the token simply expires
+}
+
+export async function changePassword(current: string, next: string): Promise<void> {
+	const a = account;
+	if (!a?.token) throw new ApiError("logged_out");
+	const [was, now] = await Promise.all([deriveKeys(a.username, current), deriveKeys(a.username, next)]);
+	const wrapped = await rewrapDataKey(was.wrap, now.wrap, a.wrapped).catch(() => {
+		throw new ApiError("wrong_password");
+	});
+	await call("/password", { auth: was.auth, newAuth: now.auth, newKey: wrapped }, a.token);
+	a.wrapped = wrapped;
+	await kvSet("account", a);
+}
+
+/** Deletes the account and its online copy. Games on this device stay. */
+export async function deleteAccount(password: string): Promise<void> {
+	const a = account;
+	if (!a?.token) throw new ApiError("logged_out");
+	await call("/delete", { auth: (await deriveKeys(a.username, password)).auth }, a.token);
+	account = null;
+	clearTimeout(timer);
+	await kvDelete("account");
+	await kvDelete("owner");
+}
+
+/** Reset app: forget the account here without touching the online copy. */
+export async function forgetAccount(): Promise<void> {
+	const token = account?.token;
+	account = null;
+	clearTimeout(timer);
+	if (token) await call("/logout", {}, token).catch(() => {});
+}

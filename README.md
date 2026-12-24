@@ -4,7 +4,7 @@ A mental arithmetic trainer inspired by Zetamac.
 
 - **Zetamac's game, unchanged.** Normal mode is (2–100) ± (2–100) and (2–12) × or ÷ (2–100), for 120 seconds. The next question appears as soon as you type the right answer.
 - **An adaptive coach** that tracks every answer. It learns your pace on every kind of problem, forecasts your score, sets a weekly goal, and builds sessions around the problems worth the most points to you.
-- **Offline, local-first PWA** for iPhone, with no account, no server and no AI service.
+- **Offline, local-first PWA** for iPhone. It needs no account and uses no AI service. An optional account keeps your progress the same on every device.
 
 | Document | Contents |
 |---|---|
@@ -40,6 +40,8 @@ A mental arithmetic trainer inspired by Zetamac.
 
 **History:** every game, question by question, with errors-only filter, comparison of two games, the recommendation used, and deletion.
 
+**Account (optional):** a username and password. Log in on another device and your games, progress and settings are there. Games sync by themselves after each one, and playing offline still works. There is no password reset: the server never has the password, so it cannot change it for you.
+
 **Data:** JSON export/import (merge or replace) with validation, reset statistics, reset app.
 
 ## iPhone installation
@@ -60,7 +62,7 @@ After the first visit, everything is stored on the device and works with no conn
 |---|---|
 | **First visit** | Must be online. |
 | **Updates** | Downloaded the next time the app is opened online. You apply them with one tap, never mid-game. |
-| **No background sync** | iOS does not support background sync for web apps. Nothing needs it: data never leaves the device. |
+| **No background sync** | iOS does not support background sync for web apps. With an account, syncing happens while the app is open. |
 | **Storage clean-up** | iOS can clear a website's storage under storage pressure. The app requests persistent storage, and Home Screen apps are exempt from Safari's 7-day rule. **Export a backup now and then** anyway. |
 | **Reinstalling** | Removing the app from the Home Screen deletes its data. |
 
@@ -79,6 +81,7 @@ Needs Node 20 or later.
 npm install
 npm run dev          # http://localhost:5173 (no service worker in dev)
 npm test             # unit tests (Vitest)
+npm run server       # account server on this computer, http://localhost:8799 (data in memory)
 npm run typecheck
 npm run build        # → dist/
 npm run preview      # serve dist/ at http://localhost:4173 (service worker active)
@@ -97,11 +100,25 @@ To test on a phone on the same network, run `npm run build && npx vite preview -
 - **Cloudflare Pages:** framework "None", build `npm run build`, output `dist`.
 - **GitHub Pages:** already set up in `.github/workflows/deploy.yml`. Every push to `main` runs the unit tests, builds, and publishes to `https://rouxyz.github.io/zetamac-trainer/`. One-time setup: the repository must be public (or on a paid plan), and **Settings → Pages → Source** must be set to **GitHub Actions**.
 
+### Account server
+
+Accounts need the small server in `server/`, which runs on Cloudflare's free plan (Workers and D1). Without it the app simply has no Account section.
+
+1. In `server/`, run `npx wrangler d1 create zetadrill` and put the id it prints in `wrangler.toml`.
+2. Set `ORIGINS` in `wrangler.toml` to the site's address, then run `npx wrangler deploy`. The tables are created on first use.
+3. Put the address it prints in `.env` as `VITE_ACCOUNTS_URL=https://…` and rebuild the app.
+
+`MAX_USERS` caps the number of accounts, so strangers cannot use up the free plan.
+
 After deploying, open the URL on your iPhone in Safari and follow the installation steps above.
 
 ## Privacy
 
-No analytics, no tracking, no accounts, no network requests after load (except update checks for the app's own files). Performance data stays in on-device IndexedDB until you export it.
+No analytics and no tracking.
+
+- **Without an account,** nothing is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files.
+- **With an account,** games and settings are encrypted on the device before they are uploaded, with a key that comes from your password. The server cannot read them, and it never receives the password. It does store the username, how many games there are, their size, and the order they arrived in. Network addresses are used only to count attempts, as a scrambled value that changes daily.
+- **Deleting an account** removes all of it from the server at once.
 
 ## Relationship to Zetamac
 

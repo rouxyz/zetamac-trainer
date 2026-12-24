@@ -9,6 +9,9 @@ import {
 	clearAll,
 	clearHistory,
 	deleteSession,
+	deletions,
+	deletionsDone,
+	dropSessions,
 	kvAll,
 	kvGet,
 	kvSet,
@@ -56,7 +59,48 @@ describe("IndexedDB persistence", () => {
 	});
 });
 
+describe("deletions for syncing", () => {
+	const three = async () => {
+		const rs = [1, 2, 3].map((n) => simulate(baseline, { start: n * 1e6, count: 3 }));
+		await bulkPut(rs.map((r) => r.session), rs.flatMap((r) => r.questions), null, false);
+		return rs;
+	};
+
+	it("are noted only when there is an account", async () => {
+		const [a] = await three();
+		await deleteSession(a.session.id);
+		await clearHistory();
+		expect(await deletions()).toEqual([]);
+	});
+
+	it("cover one game, everything, and a restore, but not games removed by another device", async () => {
+		await kvSet("account", { username: "ada" });
+		const [a, b, c] = await three();
+		await deleteSession(a.session.id);
+		expect(await deletions()).toEqual([a.session.id]);
+		await dropSessions([b.session.id]);
+		expect(await deletions()).toEqual([a.session.id]);
+		expect(await allQuestions()).toHaveLength(3);
+		// Restoring a backup that holds only the first game: the third goes, the first is wanted again.
+		await bulkPut([a.session], a.questions, null, true);
+		expect(await deletions()).toEqual([c.session.id]);
+		await deletionsDone([c.session.id]);
+		await clearHistory();
+		expect(await deletions()).toEqual([a.session.id]);
+	});
+});
+
 describe("backup", () => {
+	it("never contains an account's log-in or keys, and a file cannot plant one", async () => {
+		await kvSet("settings", { theme: "dark" });
+		await kvSet("account", { username: "ada", token: "SECRET" });
+		await kvSet("deletions", ["x"]);
+		const json = JSON.stringify(makeBackup([], [], await kvAll(), "t"));
+		expect(json).not.toMatch(/SECRET|ada|deletions/);
+		const planted = parseBackup(JSON.stringify({ ...JSON.parse(json), settings: { settings: {}, account: { token: "EVIL" } } }));
+		expect(planted.ok && Object.keys(planted.settings)).toEqual(["settings"]);
+	});
+
 	it("round-trips export and import", async () => {
 		const a = simulate(baseline, { start: 1000, count: 15 });
 		await saveSession(a.session, a.questions);
