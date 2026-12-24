@@ -668,6 +668,7 @@ test("counting players: sends a daily random number and nothing else, and 'Leave
 	const mark = () => page.evaluate(() => JSON.parse(localStorage.getItem("zd-here") ?? "null"));
 	await expect.poll(async () => (await mark())?.last).toBe(sent[0].body.day);
 
+	await page.evaluate(async () => void (await navigator.serviceWorker.ready)); // so that it is in charge from the next load on
 	// The next day: a new number, and only how long it has been.
 	await page.evaluate(() => {
 		const m = JSON.parse(localStorage.getItem("zd-here")!);
@@ -680,7 +681,7 @@ test("counting players: sends a daily random number and nothing else, and 'Leave
 
 	// Put away and brought back, as when switching apps: it says so each time, as the same visitor.
 	const same = { day: sent[1].body.day, k: sent[1].body.k };
-	/** Do something that should say goodbye. (It can show up twice here: the service worker passes it on.) */
+	/** Do something that should say goodbye. (It can show up twice here: the service worker sends it too.) */
 	const leaving = async (how: () => Promise<unknown>) => {
 		left.length = 0;
 		await how();
@@ -695,7 +696,8 @@ test("counting players: sends a daily random number and nothing else, and 'Leave
 	await turn("visible");
 	await expect.poll(() => sent.length).toBe(3);
 	expect(sent[2].body).toMatchObject(same);
-	// Really leaving the page, which only gets through with the service worker's help.
+	// Really leaving the page. Chrome needs the service worker's help for that, and only then can this test see it.
+	await page.waitForFunction(() => !!navigator.serviceWorker.controller);
 	await leaving(() => page.goto("about:blank"));
 	await page.goto("/");
 	await expect.poll(() => sent.length).toBe(4);

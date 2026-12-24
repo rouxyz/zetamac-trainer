@@ -68,13 +68,18 @@ async function sayHere(): Promise<void> {
 }
 
 /** Drop out of "here now" at once. If this gets lost, the server stops counting it after 5 minutes. */
-function sayGone(): void {
+function sayGone(closing = false): void {
 	if (!sentAt) return;
 	sentAt = 0;
 	try {
 		const m = read();
-		// A beacon is still sent while the page closes. As plain text the browser need not ask the server first.
-		if (m) navigator.sendBeacon(`${ACCOUNTS_URL}/here`, JSON.stringify({ day: m.day, k: m.k, gone: true }));
+		if (!m) return;
+		const url = `${ACCOUNTS_URL}/here`;
+		const body = JSON.stringify({ day: m.day, k: m.k, gone: true });
+		// While a page closes, Chrome drops its beacons if it has a service worker, so that sends one
+		// as well (sw.template.js). The server ignores repeats.
+		if (closing) navigator.serviceWorker?.controller?.postMessage({ type: "GOODBYE", url, body });
+		navigator.sendBeacon(url, body); // as plain text the browser need not ask the server first
 	} catch {
 		/* no storage, so it was never counted */
 	}
@@ -85,7 +90,7 @@ export function startCounting(): void {
 	void sayHere();
 	setInterval(() => void sayHere(), EVERY);
 	document.addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? void sayHere() : sayGone()));
-	window.addEventListener("pagehide", sayGone); // some browsers close a page without the above
+	window.addEventListener("pagehide", () => sayGone(true));
 }
 
 /** After someone asks to be left out, or back in. */

@@ -23,15 +23,12 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
 	if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+	// Sent by a page that is closing (src/account/count.ts), which cannot be relied on to finish a request itself.
+	if (event.data && event.data.type === "GOODBYE") event.waitUntil(fetch(event.data.url, { method: "POST", body: event.data.body }).catch(() => {}));
 });
 
 self.addEventListener("fetch", (event) => {
 	const req = event.request;
-	// The goodbye a closing page sends (src/account/count.ts). Left to the browser, it is dropped along with the page.
-	if (req.method === "POST" && req.url.endsWith("/here") && (req.headers.get("Content-Type") || "").startsWith("text/plain")) {
-		event.respondWith(req.text().then((body) => fetch(req.url, { method: "POST", body })));
-		return;
-	}
 	if (req.method !== "GET") return;
 	const url = new URL(req.url);
 	if (url.origin !== self.location.origin) return;
