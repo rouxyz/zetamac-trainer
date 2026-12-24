@@ -276,6 +276,7 @@ test("scrolling reminder: off by default, set up in Settings, offered once after
 	await page.goto("/#/settings");
 	await page.getByRole("link", { name: /Alarm when you open X or TikTok/ }).click();
 	await page.getByRole("button", { name: "One finished game" }).click();
+	await expect(page.getByRole("button", { name: "One finished game" })).toHaveAttribute("aria-pressed", "true");
 	await expect(page.getByRole("link", { name: "Send a test" })).toHaveAttribute("href", /^shortcuts:\/\/run-shortcut\?name=Zetadrill%20Done&input=text&text=test$/);
 	// Survives a reload, and the drill already done today counts.
 	await page.reload();

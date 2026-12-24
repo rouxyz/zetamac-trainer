@@ -67,8 +67,8 @@ export function renderReminder(root: HTMLElement): void {
 			rule,
 			(v) => {
 				store.settings.reminder = v;
-				void saveSettings();
-				renderReminder(root);
+				// Show the choice only once it is stored.
+				void saveSettings().then(() => renderReminder(root));
 			},
 		),
 		rule === "off" ? h("p", { class: "small muted", style: "margin-top:8px" }, "Pick one to turn the reminder on.") : null,
