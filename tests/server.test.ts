@@ -104,6 +104,15 @@ describe("accounts", () => {
 		expect((await s.signup("ada")).status).toBe(200);
 	});
 
+	it("works when the very first requests arrive together", async () => {
+		const s = server();
+		const rs = await Promise.all(Array.from({ length: 8 }, () => s.captcha()));
+		expect(rs.every((r) => /^\d{13}\./.test(r.token))).toBe(true);
+		// All were signed with the same secret, so any of them can be used.
+		expect((await s.post("/signup", { username: "ada", auth: key(1), key: "AA==", captcha: rs[0] })).status).toBe(200);
+		expect((await s.post("/signup", { username: "bob", auth: key(1), key: "AA==", captcha: rs[7] })).status).toBe(200);
+	});
+
 	it("stops at the account cap", async () => {
 		const s = server({ MAX_USERS: "2" });
 		await s.signup("one");

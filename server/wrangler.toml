@@ -3,6 +3,14 @@ name = "zetadrill-accounts"
 main = "worker.ts"
 compatibility_date = "2026-12-01"
 
+# Errors only. Invocation logs would record visitors' addresses, which README.md says
+# are not kept.
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false
+
 [vars]
 ORIGINS = "https://rouxyz.github.io"
 MAX_USERS = "200"
@@ -10,4 +18,4 @@ MAX_USERS = "200"
 [[d1_databases]]
 binding = "DB"
 database_name = "zetadrill"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "93f25ae3-2448-48b9-bd1a-3947ed89127a"

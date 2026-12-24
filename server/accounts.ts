@@ -103,20 +103,21 @@ function wrappedKey(x: unknown): string {
 	return x;
 }
 
-const ready: WeakMap<Database, Promise<string>> = new WeakMap();
-/** Create the tables on first use and return this server's own random secret. */
-function setUp(db: Database): Promise<string> {
-	let p = ready.get(db);
-	if (!p) {
-		p = (async () => {
-			await db.batch(SCHEMA.map((s) => db.prepare(s)));
-			await db.prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('secret', ?)").bind(randomHex(32)).run();
-			return (await db.prepare("SELECT v FROM meta WHERE k = 'secret'").first<{ v: string }>())!.v;
-		})();
-		p.catch(() => ready.delete(db));
-		ready.set(db, p);
+const secrets = new WeakMap<Database, string>();
+/**
+ * This server's own random secret; also creates the tables on first use. Only the
+ * finished value is kept between requests: on Cloudflare, one request must not wait
+ * for database work that another request started. Doing it twice at once is harmless.
+ */
+async function setUp(db: Database): Promise<string> {
+	let secret = secrets.get(db);
+	if (!secret) {
+		await db.batch(SCHEMA.map((s) => db.prepare(s)));
+		await db.prepare("INSERT OR IGNORE INTO meta (k, v) VALUES ('secret', ?)").bind(randomHex(32)).run();
+		secret = (await db.prepare("SELECT v FROM meta WHERE k = 'secret'").first<{ v: string }>())!.v;
+		secrets.set(db, secret);
 	}
-	return p;
+	return secret;
 }
 
 /** Count one event against a limit; refuses once there have been more than `max` in the window. */

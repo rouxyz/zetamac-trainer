@@ -4,7 +4,7 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
-**Unit tests: `tests/`, Vitest, 101 tests.**
+**Unit tests: `tests/`, Vitest, 102 tests.**
 
 | File | Covers |
 |---|---|

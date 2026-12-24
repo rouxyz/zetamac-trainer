@@ -106,7 +106,7 @@ Accounts need the small server in `server/`, which runs on Cloudflare's free pla
 
 1. In `server/`, run `npx wrangler d1 create zetadrill` and put the id it prints in `wrangler.toml`.
 2. Set `ORIGINS` in `wrangler.toml` to the site's address, then run `npx wrangler deploy`. The tables are created on first use.
-3. Put the address it prints in `.env` as `VITE_ACCOUNTS_URL=https://…` and rebuild the app.
+3. Put the address it prints in `.env.production` as `VITE_ACCOUNTS_URL=https://…` and rebuild the app. `npm run dev` uses the local server instead.
 
 `MAX_USERS` caps the number of accounts, so strangers cannot use up the free plan.
 
