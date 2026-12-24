@@ -12,7 +12,8 @@ import { captchaSvg, captchaWord } from "./captcha.ts";
 export interface Statement {
 	bind(...values: unknown[]): Statement;
 	first<T>(): Promise<T | null>;
-	all<T>(): Promise<{ results: T[] }>;
+	/** `size_after`: bytes in the whole database, which D1 reports with every answer. */
+	all<T>(): Promise<{ results: T[]; meta?: { size_after?: number } }>;
 	run(): Promise<unknown>;
 }
 export interface Database {
@@ -41,6 +42,9 @@ const SCHEMA = [
 	"CREATE INDEX IF NOT EXISTS hits_expires ON hits (expires)",
 	// Optional anonymous stats. `k` cannot be traced back to the id a device sends, and nothing links it to an account.
 	"CREATE TABLE IF NOT EXISTS stats (k TEXT PRIMARY KEY, month INTEGER NOT NULL, data TEXT NOT NULL) WITHOUT ROWID",
+	"CREATE INDEX IF NOT EXISTS stats_month ON stats (month)",
+	// Whole games, only from people who chose to share everything. Same `k` as in stats.
+	"CREATE TABLE IF NOT EXISTS shared_games (k TEXT NOT NULL, g TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (k, g)) WITHOUT ROWID",
 ];
 
 const MINUTE = 60_000;
@@ -53,9 +57,19 @@ const MAX_BLOB = 200_000;
 const MAX_BODY = 1_500_000;
 /** Stored text per account, counting every upload: years of daily practice. */
 const MAX_BYTES = 40_000_000;
-const MAX_STATS = 5000;
 /** Stats nobody has refreshed for this long are deleted. */
 const STATS_MONTHS = 24;
+export const MAX_SHARE_PUSH = 20;
+/** Shared games kept per person; the app sends the newest. Must match src/account/share.ts. */
+export const MAX_SHARED_GAMES = 2000;
+/**
+ * Sharing must never get in the way of accounts. The free plan stops all reads and
+ * writes for the day at 5 million and 100,000 rows, and holds 500 MB, so shared data
+ * stops growing at half of that and at 20,000 games a day. Nothing here counts whole
+ * tables, since every row counted uses up the allowance.
+ */
+const SHARING_MAX_DB = 250_000_000;
+const SHARED_PUSHES_A_DAY = 1000;
 
 /** An error the app can show; `code` is what it switches on. */
 class Refuse extends Error {
@@ -240,17 +254,63 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			const k = await statsKey(secret, body.id);
 			await limit(db, `stats|${ip}`, 30, HOUR, now);
 			const data = JSON.stringify(cleanStats(body.stats));
+			await mayShare(db, k);
 			const month = Math.floor(now / (30 * 24 * HOUR));
 			await db.batch([
+				db.prepare("DELETE FROM shared_games WHERE k IN (SELECT k FROM stats WHERE month < ?)").bind(month - STATS_MONTHS),
 				db.prepare("DELETE FROM stats WHERE month < ?").bind(month - STATS_MONTHS),
-				db.prepare("INSERT INTO stats (k, month, data) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM stats) < ?4 OR EXISTS (SELECT 1 FROM stats WHERE k = ?1) ON CONFLICT (k) DO UPDATE SET month = excluded.month, data = excluded.data").bind(k, month, data, MAX_STATS),
+				db.prepare("INSERT INTO stats (k, month, data) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET month = excluded.month, data = excluded.data").bind(k, month, data),
 			]);
 			return {};
 		}
 
 		case "/stats/delete": {
-			await db.prepare("DELETE FROM stats WHERE k = ?").bind(await statsKey(secret, body.id)).run();
+			const k = await statsKey(secret, body.id);
+			await limit(db, `withdraw|${ip}`, 60, HOUR, now);
+			await db.batch([
+				// Remember that this id is finished, so a device that has not heard yet cannot bring it back.
+				db.prepare("INSERT INTO hits (k, n, expires) SELECT 'gone|' || k, 1, ?2 FROM stats WHERE k = ?1 ON CONFLICT (k) DO NOTHING").bind(k, now + STATS_MONTHS * 30 * 24 * HOUR),
+				...["DELETE FROM shared_games WHERE k = ?", "DELETE FROM stats WHERE k = ?"].map((s) => db.prepare(s).bind(k)),
+			]);
 			return {};
+		}
+
+		case "/stats/games": {
+			const k = await statsKey(secret, body.id);
+			await limit(db, `games|${ip}`, 120, HOUR, now);
+			const key = (g: unknown): string => {
+				if (!isStr(g, /^[0-9a-f]{32}$/)) throw new Refuse(400, "bad_request");
+				return g;
+			};
+			const list = (x: unknown, max: number): unknown[] => {
+				if (x === undefined) return [];
+				if (!Array.isArray(x) || x.length > max) throw new Refuse(400, "bad_request");
+				return x;
+			};
+			// One odd game (from an edited backup, say) is left out without holding up the rest.
+			const add = list(body.add, MAX_SHARE_PUSH).flatMap((x) => {
+				const { g, game } = (x ?? {}) as { g?: unknown; game?: unknown };
+				const clean = cleanGame(game);
+				return clean ? [{ g: key(g), data: JSON.stringify(clean) }] : [];
+			});
+			const remove = list(body.remove, 200).map(key);
+			if (add.length) {
+				await limit(db, "games", SHARED_PUSHES_A_DAY, 24 * HOUR, now);
+				await mayShare(db, k, true);
+				const mine = (await db.prepare("SELECT COUNT(*) AS n FROM shared_games WHERE k = ?").bind(k).first<{ n: number }>())!.n;
+				if (mine + add.length > MAX_SHARED_GAMES) throw new Refuse(413, "stats_full");
+			}
+			if (body.add !== undefined || body.remove !== undefined) {
+				if (add.length + remove.length === 0) return {};
+				await db.batch([
+					// Games always hang off a stats row, which carries the month for clean-up. Checked in the
+					// same step, so a game cannot slip in just after everything was deleted.
+					...add.map((x) => db.prepare("INSERT INTO shared_games (k, g, data) SELECT ?, ?, ? FROM stats WHERE k = ? ON CONFLICT (k, g) DO UPDATE SET data = excluded.data").bind(k, x.g, x.data, k)),
+					...(remove.length ? [db.prepare("DELETE FROM shared_games WHERE k = ? AND g IN (SELECT value FROM json_each(?))").bind(k, JSON.stringify(remove))] : []),
+				]);
+				return {};
+			}
+			return { have: (await db.prepare("SELECT g FROM shared_games WHERE k = ?").bind(k).all<{ g: string }>()).results.map((r) => r.g) };
 		}
 
 		case "/logout": {
@@ -275,13 +335,55 @@ async function statsKey(secret: string, id: unknown): Promise<string> {
 	return hmac(secret, `stats|${id}`);
 }
 
+/** Refuse an id that was withdrawn, and new data once the database is half full. */
+async function mayShare(db: Database, k: string, known = false): Promise<void> {
+	const r = await db.prepare("SELECT (SELECT 1 FROM stats WHERE k = ?1) AS here, (SELECT 1 FROM hits WHERE k = 'gone|' || ?1) AS gone").bind(k).all<{ here: number | null; gone: number | null }>();
+	const { here, gone } = r.results[0];
+	if (gone) throw new Refuse(410, "withdrawn");
+	if (known && !here) throw new Refuse(409, "no_stats");
+	if ((known || !here) && (r.meta?.size_after ?? 0) > SHARING_MAX_DB) throw new Refuse(413, "stats_full");
+}
+
+function num(v: unknown, lo: number, hi: number): number {
+	if (typeof v !== "number" || !(v >= lo && v <= hi)) throw new Refuse(400, "bad_request");
+	return Math.round(v * 2) / 2;
+}
+
+/** One shared game, rebuilt from checked values like the stats below; null if anything is off. */
+function cleanGame(x: unknown): unknown {
+	try {
+		return checkedGame(x);
+	} catch {
+		return null;
+	}
+}
+
+function checkedGame(x: unknown): unknown {
+	const g = (typeof x === "object" && x !== null ? x : {}) as Record<string, unknown>;
+	if (!isStr(g.kind, /^[a-z]{1,12}$/) || !Array.isArray(g.focus) || g.focus.length > 6 || !Array.isArray(g.q) || g.q.length === 0 || g.q.length > 2000) throw new Refuse(400, "bad_request");
+	return {
+		d: num(g.d, 0, 100_000),
+		n: num(g.n, 0, 2000),
+		gap: g.gap === null ? null : num(g.gap, 0, 1440),
+		kind: g.kind,
+		sec: g.sec === null ? null : num(g.sec, 1, 3600),
+		score: num(g.score, 0, 2000),
+		quit: num(g.quit, 0, 1),
+		normal: num(g.normal, 0, 1),
+		focus: g.focus.map((f) => {
+			if (!isStr(f, /^[a-z]{1,3}(\.[a-z0-9]{1,8}){1,2}$/)) throw new Refuse(400, "bad_request");
+			return f;
+		}),
+		q: g.q.map((q) => {
+			if (!Array.isArray(q) || q.length < 7 || q.length > 12) throw new Refuse(400, "bad_request");
+			return [num(q[0], 0, 3), num(q[1], 0, 1e10), num(q[2], 0, 1e6), num(q[3], -1, 3.6e6), num(q[4], -1, 3.6e6), num(q[5], 0, 3), num(q[6], -1, 1e6), ...q.slice(7).map((w) => num(w, -99_999, 99_999))];
+		}),
+	};
+}
+
 /** Rebuilt from checked numbers, so nothing but the documented stats can ever be stored. */
 function cleanStats(x: unknown): unknown {
 	const s = (typeof x === "object" && x !== null ? x : {}) as { days?: unknown; curve?: unknown; types?: unknown };
-	const num = (v: unknown, lo: number, hi: number): number => {
-		if (typeof v !== "number" || !(v >= lo && v <= hi)) throw new Refuse(400, "bad_request");
-		return Math.round(v * 2) / 2;
-	};
 	if (!Array.isArray(s.curve) || s.curve.length > 60 || typeof s.types !== "object" || s.types === null) throw new Refuse(400, "bad_request");
 	const types = Object.entries(s.types as Record<string, unknown>);
 	if (types.length > 40) throw new Refuse(400, "bad_request");

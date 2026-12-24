@@ -8,7 +8,7 @@ import type { Coach } from "../../engine/coach";
 import { trajectoryChart } from "../charts";
 import { h, mount } from "../dom";
 import { planConfig, standardConfig, startGame } from "../play";
-import { data, nextPlan, store } from "../store";
+import { data, IS_BETA, nextPlan, store } from "../store";
 import { settingsLabel } from "./common";
 import { compareRow, TRACK_TEXT, weekLine } from "./progress";
 
@@ -61,7 +61,7 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 	const summary = h("div");
 	mount(
 		root,
-		h("h1", null, h("span", null, "ℤ"), "etadrill"),
+		h("h1", null, h("span", null, "ℤ"), "etadrill", IS_BETA ? h("small", { class: "beta" }, "Beta") : null),
 		quick,
 		h("p", { class: "muted small", style: "margin-top:8px;text-align:center" }, label),
 		h("h2", null, "Next session"),

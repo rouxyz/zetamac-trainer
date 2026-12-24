@@ -25,8 +25,9 @@ export interface AppSettings {
 	paceBar: boolean;
 	/** After a miss in training, show the first step of a quick method. */
 	methodHints: boolean;
-	/** Optional anonymous stats (src/account/share.ts). */
+	/** Optional sharing (src/account/share.ts): averages, and separately every game. */
 	shareStats: boolean;
+	shareFull: boolean;
 	/** Random id the stats are kept under; empty when off. */
 	shareId: string;
 }
@@ -42,10 +43,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	paceBar: true,
 	methodHints: true,
 	shareStats: false,
+	shareFull: false,
 	shareId: "",
 };
 
 export const APP_VERSION = __APP_VERSION__;
+export const IS_BETA = APP_VERSION.endsWith("-beta");
 
 interface Cache {
 	sessions: SessionRecord[];

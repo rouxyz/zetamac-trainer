@@ -15,7 +15,11 @@ export function localDatabase(file = ":memory:"): Database {
 		return {
 			bind: (...v) => make(sql, v as SQLInputValue[]),
 			first: async <T>() => (rows()[0] as T | undefined) ?? null,
-			all: async <T>() => ({ results: rows() as T[] }),
+			all: async <T>() => {
+				const results = rows() as T[];
+				const one = (pragma: string) => Object.values(db.prepare(`PRAGMA ${pragma}`).get()!)[0] as number;
+				return { results, meta: { size_after: one("page_count") * one("page_size") } };
+			},
 			run: async () => void rows(),
 			exec: rows,
 		};

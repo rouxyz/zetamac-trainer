@@ -146,6 +146,61 @@ describe("anonymous stats", () => {
 		for (const bad of [null, {}, { ...good, days: "4" }, { ...good, curve: [["x", 1]] }, { ...good, curve: Array(61).fill([1, 1]) }, { ...good, types: { "my name": [1, 500, 50] } }, { ...good, types: { "n.sub.1": [1, 5, 50] } }, { ...good, types: { "n.sub.1": ["<b>", 500, 50] } }]) expect((await s.post("/stats", { id, stats: bad })).status, JSON.stringify(bad)).toBe(400);
 		expect((await s.post("/stats", { id: "ada", stats: good })).status).toBe(400);
 	});
+
+	const game = { d: 20_000, n: 0, gap: null, kind: "standard", sec: 120, score: 2, quit: 0, normal: 1, focus: [], q: [[0, 4, 5, 900, 500, 3, -1], [2, 7, 8, 1500, 700, 3, 1400, 54]] };
+	const g = (n: number) => n.toString(16).padStart(32, "0");
+	const games = async (s: ReturnType<typeof server>) => (await s.env.DB.prepare("SELECT * FROM shared_games ORDER BY g").all<{ k: string; g: string; data: string }>()).results;
+
+	it("take whole games only after stats, list them, and drop single ones", async () => {
+		const s = server();
+		expect((await s.post("/stats/games", { id, add: [{ g: g(1), game }] })).data.error).toBe("no_stats");
+		await s.post("/stats", { id, stats: good });
+		expect((await s.post("/stats/games", { id, add: [1, 2, 3].map((n) => ({ g: g(n), game })) })).status).toBe(200);
+		expect((await s.post("/stats/games", { id })).data.have).toEqual([g(1), g(2), g(3)]);
+		await s.post("/stats/games", { id, remove: [g(2)] });
+		expect((await games(s)).map((x) => x.g)).toEqual([g(1), g(3)]);
+		expect(JSON.parse((await games(s))[0].data)).toEqual(game);
+		expect((await s.post("/stats/games", { id, add: Array(21).fill({ g: g(1), game }) })).status).toBe(400);
+	});
+
+	it("leave out anything undocumented, and skip an odd game without holding up the rest", async () => {
+		const s = server();
+		await s.post("/stats", { id, stats: good });
+		const odd = [{ ...game, kind: "My Name" }, { ...game, q: [["ada"]] }, { ...game, q: [] }, { ...game, focus: ["ada@example.com"] }, { ...game, q: [[0, 4, 5, 900, 500, 3, -1, 4_111_111_111]] }, null];
+		await s.post("/stats/games", { id, add: [...odd.map((x, i) => ({ g: g(i), game: x })), { g: g(99), game: { ...game, name: "Ada", at: Date.now() } }] });
+		const all = await games(s);
+		expect(all.map((x) => x.g)).toEqual([g(99)]);
+		expect(JSON.parse(all[0].data)).toEqual(game);
+	});
+
+	it("stay deleted: a device that has not heard cannot bring them back", async () => {
+		const s = server();
+		const other = "cd".repeat(16);
+		for (const x of [id, other]) {
+			await s.post("/stats", { id: x, stats: good });
+			await s.post("/stats/games", { id: x, add: [{ g: g(1), game }] });
+		}
+		await s.post("/stats/delete", { id });
+		expect([(await rows(s)).length, (await games(s)).length]).toEqual([1, 1]);
+		expect((await s.post("/stats", { id, stats: good })).data.error).toBe("withdrawn");
+		expect((await s.post("/stats/games", { id, add: [{ g: g(1), game }] })).data.error).toBe("withdrawn");
+		expect((await s.post("/stats/games", { id: other })).data.have).toEqual([g(1)]);
+	});
+
+	it("stop growing at half the free plan's space, while accounts carry on", async () => {
+		const s = server();
+		const real = s.env.DB;
+		await s.post("/stats", { id, stats: good });
+		let size = 260_000_000;
+		const wrap = (x: ReturnType<typeof real.prepare>): ReturnType<typeof real.prepare> => ({ ...x, bind: (...v) => wrap(x.bind(...v)), all: async <T>() => ({ ...(await x.all<T>()), meta: { size_after: size } }) });
+		s.env.DB = { prepare: (sql) => wrap(real.prepare(sql)), batch: (b) => real.batch(b) };
+		expect((await s.post("/stats", { id: "cd".repeat(16), stats: good })).data.error).toBe("stats_full");
+		expect((await s.post("/stats/games", { id, add: [{ g: g(1), game }] })).data.error).toBe("stats_full");
+		expect((await s.post("/stats", { id, stats: good })).status).toBe(200); // refreshing takes no room
+		expect((await s.signup("ada")).status).toBe(200);
+		size = 1_000_000;
+		expect((await s.post("/stats/games", { id, add: [{ g: g(1), game }] })).status).toBe(200);
+	});
 });
 
 describe("item store", () => {

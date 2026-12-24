@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { makeBackup } from "../src/data/backup";
 import { baseline, simulate } from "../tests/sim";
@@ -260,25 +260,26 @@ test("standard games stay plain Zetamac: no pace bar and no method hints", async
 	await expect(page.locator(".g-hint")).toHaveText("");
 });
 
-test.describe("accounts", () => {
-	const PASSWORD = "seven green kettles";
-	const uniqueName = () => `u${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
+const PASSWORD = "seven green kettles";
+const uniqueName = () => `u${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
 
-	async function fillSignUp(page: Page, name: string, o: { again?: string; letters?: string } = {}) {
-		await page.getByLabel("Username").fill(name);
-		await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-		await page.getByLabel("Confirm password").fill(o.again ?? PASSWORD);
-		await expect(page.locator(".captcha")).toHaveAttribute("src", /^data:image/);
-		await page.getByLabel("Type the letters in the picture").fill(o.letters ?? "mukape");
-		await page.locator("form").getByRole("button", { name: "Create account" }).click();
-	}
-	async function logIn(page: Page, name: string, password = PASSWORD) {
-		await page.goto("/#/account");
-		await page.getByRole("button", { name: "Log in" }).first().click();
-		await page.getByLabel("Username").fill(name);
-		await page.getByLabel("Password", { exact: true }).fill(password);
-		await page.locator("form").getByRole("button", { name: "Log in" }).click();
-	}
+async function fillSignUp(page: Page, name: string, o: { again?: string; letters?: string } = {}) {
+	await page.getByLabel("Username").fill(name);
+	await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+	await page.getByLabel("Confirm password").fill(o.again ?? PASSWORD);
+	await expect(page.locator(".captcha")).toHaveAttribute("src", /^data:image/);
+	await page.getByLabel("Type the letters in the picture").fill(o.letters ?? "mukape");
+	await page.locator("form").getByRole("button", { name: "Create account" }).click();
+}
+async function logIn(page: Page, name: string, password = PASSWORD) {
+	await page.goto("/#/account");
+	await page.getByRole("button", { name: "Log in" }).first().click();
+	await page.getByLabel("Username").fill(name);
+	await page.getByLabel("Password", { exact: true }).fill(password);
+	await page.locator("form").getByRole("button", { name: "Log in" }).click();
+}
+
+test.describe("accounts", () => {
 	const games = (page: Page) => page.locator('#app a[href^="#/history/"]:not([href$="compare"])');
 	async function playOne(page: Page, n: number) {
 		await page.goto("/#/home");
@@ -413,37 +414,146 @@ test.describe("accounts", () => {
 	});
 });
 
-test("anonymous stats: off by default, shown before sending, no name in them, deleted when switched off", async ({ page }, info) => {
-	const sent: { path: string; body: string; auth: string | undefined }[] = [];
-	page.on("request", (r) => {
-		if (r.url().includes("/stats")) sent.push({ path: new URL(r.url()).pathname, body: r.postData() ?? "", auth: r.headers().authorization });
+test.describe("optional sharing", () => {
+	type Sent = { path: string; body: any; auth: string | undefined };
+	const watch = (page: Page): Sent[] => {
+		const sent: Sent[] = [];
+		page.on("request", (r) => {
+			if (r.url().includes("/stats") && r.method() === "POST") sent.push({ path: new URL(r.url()).pathname, body: JSON.parse(r.postData() ?? "{}"), auth: r.headers().authorization });
+		});
+		return sent;
+	};
+	const answered = (page: Page, end: string) => page.waitForResponse((r) => r.url().endsWith(end) && r.request().method() === "POST");
+	/** Make the app forget that it has shared today. */
+	const nextDay = (page: Page) =>
+		page.evaluate(() => new Promise<void>((done) => {
+			const r = indexedDB.open("zetadrill");
+			r.onsuccess = () => {
+				const t = r.result.transaction("kv", "readwrite");
+				t.objectStore("kv").put("", "sharedOn");
+				t.oncomplete = () => {
+					r.result.close();
+					done();
+				};
+			};
+		}));
+	const pick = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+
+	test("averages: off by default, shown before sending, no name in them, deleted when switched off", async ({ page }, info) => {
+		const sent = watch(page);
+		await withHistory(page, info.outputPath("history.json"));
+		await page.reload();
+		await expect(pick(page, "Off")).toHaveAttribute("aria-pressed", "true");
+		await expect(page.locator("#app")).toContainText("every question you were asked, what you typed"); // before choosing it
+		await page.getByText("See exactly what each one shares").click();
+		await expect(page.locator("#app")).toContainText("Practice days: 7");
+		await page.waitForTimeout(3300); // the start-up check has run by now
+		expect(sent).toEqual([]);
+
+		const saved = answered(page, "/stats");
+		await pick(page, "Averages").click();
+		expect((await saved).status()).toBe(200);
+		const { id, stats } = sent[0].body;
+		expect(id).toMatch(/^[0-9a-f]{32}$/);
+		expect(Object.keys(stats).sort()).toEqual(["curve", "days", "types", "v"]);
+		// Still on after a reload, not sent twice in a day, and never any games.
+		await page.reload();
+		await expect(pick(page, "Averages")).toHaveAttribute("aria-pressed", "true");
+		await page.waitForTimeout(3300);
+		expect(sent.map((x) => x.path)).toEqual(["/stats"]);
+
+		const gone = answered(page, "/stats/delete");
+		await pick(page, "Off").click();
+		expect((await gone).status()).toBe(200);
+		expect(sent[sent.length - 1].body).toEqual({ id });
+		await expect(page.locator("#toast")).toContainText("What you had shared was deleted");
+		await expect(pick(page, "Off")).toHaveAttribute("aria-pressed", "true");
+		expect(sent.every((x) => x.auth === undefined)).toBe(true);
 	});
-	await withHistory(page, info.outputPath("history.json"));
-	await page.reload();
-	const box = page.getByLabel("Share anonymous stats");
-	await expect(box).not.toBeChecked();
-	await page.getByText("See exactly what is shared").click();
-	await expect(page.locator("#app")).toContainText("Practice days: 7");
-	await page.waitForTimeout(3300); // the start-up check has run by now
-	expect(sent).toEqual([]);
 
-	const saved = page.waitForResponse((r) => r.url().endsWith("/stats") && r.request().method() === "POST");
-	await box.check();
-	expect((await saved).status()).toBe(200);
-	const { id, stats } = JSON.parse(sent[0].body);
-	expect(id).toMatch(/^[0-9a-f]{32}$/);
-	expect(Object.keys(stats).sort()).toEqual(["curve", "days", "types", "v"]);
-	expect(sent[0].auth).toBeUndefined();
-	// Still on after a reload, and not sent twice in a day.
-	await page.reload();
-	await expect(box).toBeChecked();
-	await page.waitForTimeout(3300);
-	expect(sent.filter((x) => x.path === "/stats")).toHaveLength(1);
+	test("everything: sends each game without ids or dates, follows deletions, and choosing less deletes it", async ({ page }, info) => {
+		const sent = watch(page);
+		await withHistory(page, info.outputPath("history.json"));
+		await page.getByText("See exactly what each one shares").click();
+		await expect(page.locator("#app")).toContainText(/\d+ games, \d+ questions/);
+		const total = Number((await page.locator("#app").innerText()).match(/(\d+) games, \d+ questions/)![1]);
+		await pick(page, "Everything").click();
+		await expect(page.locator("#toast")).toContainText("Thank you");
+		const games = sent.filter((x) => x.body.add).flatMap((x) => x.body.add);
+		expect(games).toHaveLength(total);
+		expect(games.map((x) => x.game.n)).toEqual(Array(total).fill(0)); // one a day
+		const file = JSON.parse(readFileSync(info.outputPath("history.json"), "utf8"));
+		const text = JSON.stringify(sent);
+		for (const s of file.sessions) for (const secret of [s.id, String(s.startedAt)]) expect(text).not.toContain(secret);
+		expect(sent.every((x) => x.auth === undefined)).toBe(true);
+		const first = sent[0].body.id;
 
-	const gone = page.waitForResponse((r) => r.url().endsWith("/stats/delete") && r.request().method() === "POST");
-	await box.uncheck();
-	expect((await gone).status()).toBe(200);
-	expect(JSON.parse(sent[sent.length - 1].body)).toEqual({ id });
-	await expect(page.locator("#toast")).toContainText("your stats were deleted");
-	await expect(box).not.toBeChecked();
+		// A game deleted here is deleted there, at the next daily run.
+		await page.goto("/#/history");
+		await page.locator('#app a[href^="#/history/"]:not([href$="compare"])').first().click();
+		await page.getByRole("button", { name: "Delete session" }).click();
+		await nextDay(page);
+		const removed = answered(page, "/stats/games");
+		await page.reload();
+		await removed;
+		await expect.poll(() => sent.find((x) => x.body.remove?.length)?.body).toEqual({ id: sent[0].body.id, add: [], remove: [games[total - 1].g] });
+		await page.goto("/#/settings");
+
+		// Down to averages: everything goes, and averages start again under a new id.
+		const again = answered(page, "/stats");
+		await pick(page, "Averages").click();
+		await again;
+		expect(sent.some((x) => x.path === "/stats/delete" && x.body.id === first)).toBe(true);
+		expect(sent[sent.length - 1].body.id).not.toBe(first);
+		// Resetting statistics deletes what was shared, too.
+		const second = sent[sent.length - 1].body.id;
+		const wiped = answered(page, "/stats/delete");
+		await page.getByRole("button", { name: "Reset statistics" }).click();
+		await wiped;
+		expect(sent[sent.length - 1].body).toEqual({ id: second });
+		// The old id is finished for good.
+		const r = await page.request.post("http://localhost:8799/stats", { data: { id: first, stats: sent[0].body.stats }, headers: { Origin: "http://localhost:4173" } });
+		expect(r.status()).toBe(410);
+	});
+
+	test("switching off on one device switches off the other, even one that changed its settings meanwhile", async ({ page, browser }, info) => {
+		const name = uniqueName();
+		await withHistory(page, info.outputPath("history.json"));
+		await pick(page, "Everything").click();
+		await expect(page.locator("#toast")).toContainText("Thank you");
+		await page.goto("/#/account");
+		await fillSignUp(page, name);
+		await expect(page.locator("#app")).toContainText("Up to date");
+		const other = await (await browser.newContext(info.project.use)).newPage();
+		await other.goto("/");
+		await logIn(other, name);
+		await expect(other.locator("#app")).toContainText("Up to date");
+		await other.goto("/#/settings");
+		await expect(pick(other, "Everything")).toHaveAttribute("aria-pressed", "true");
+		await other.context().setOffline(true);
+
+		await page.goto("/#/settings");
+		const gone = answered(page, "/stats/delete");
+		await pick(page, "Off").click();
+		await gone;
+		await other.getByLabel("Pace bar in coach sessions").click(); // newer settings, still with sharing on
+		const sent = watch(other);
+		await nextDay(other);
+		await other.context().setOffline(false);
+		await expect.poll(async () => {
+			await other.goto("/#/home");
+			await other.goto("/#/settings");
+			return pick(other, "Off").getAttribute("aria-pressed");
+		}, { timeout: 10_000 }).toBe("true");
+		expect(sent.filter((x) => x.body.add)).toEqual([]);
+		await other.context().close();
+	});
+});
+
+test("the app says it is a beta and where to report problems", async ({ page }) => {
+	await page.goto("/");
+	await expect(page.locator("#app h1")).toContainText("Beta");
+	await page.goto("/#/settings");
+	await expect(page.locator("#app")).toContainText(/Version [\d.]+ beta/);
+	await expect(page.getByRole("link", { name: "Report a problem" })).toHaveAttribute("href", /github\.com\/rouxyz\/zetamac-trainer\/issues$/);
 });

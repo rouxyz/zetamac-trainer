@@ -38,7 +38,7 @@ export function makeBackup(
 function onlySettings(all: Record<string, unknown>): Record<string, unknown> {
 	if (!isObj(all.settings)) return {};
 	// Sharing stats is a choice made on a device, never something a file can switch on.
-	const { shareStats: _, shareId: __, ...settings } = all.settings;
+	const { shareStats: _, shareFull: __, shareId: ___, ...settings } = all.settings;
 	return { settings };
 }
 

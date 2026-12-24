@@ -100,7 +100,12 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 **When.** After each game, on opening or returning to the app, on reconnecting, and never during a game.
 
-**Anonymous stats.** `engine/share.ts` builds them from the coach, `account/share.ts` sends them, and the server rebuilds them from checked numbers so that nothing undocumented can be stored. The random id lives in the shared settings, so two devices on one account count once. Backup files leave the choice out, and the next person to log in on a device starts with it off. To see the results, query the `stats` table, for example `SELECT data FROM stats`.
+**Sharing (optional).** `engine/share.ts` builds what is shared, `account/share.ts` sends it, and the server rebuilds it from checked values so that nothing undocumented can be stored. There are two levels: averages (one `stats` row per person) and everything (also one `shared_games` row per game).
+
+- *Ids.* A random sharing id lives in the shared settings, so two devices on one account count once. Games are keyed by a one-way mix of that id and the game's own id, because the account server also sees game ids and the two must not match up. Days are shifted by an offset derived from the sharing id.
+- *Withdrawing.* Sharing less deletes everything under the old id and starts again under a new one. The server remembers finished ids and refuses them, and a device that is refused switches sharing off. So a device that was offline cannot bring data back, even if its settings are the newer ones. Requests run one at a time so that a deletion is never overtaken.
+- *Choice.* Backup files leave the choice out, and the next person to log in on a device starts with it off. People who chose averages before "everything" existed stay on averages.
+- *Reading it.* `SELECT data FROM stats` and `SELECT k, data FROM shared_games`. A game's `q` holds one array per question: operation (0 add, 1 subtract, 2 multiply, 3 divide), a, b, ms, ms to first key, flags (1 solved, 2 timing reliable), pace target, then wrong entries; -1 means none. Order a person's games by `d`, then `n`.
 
 **Limits.** Log-in attempts are limited per name and per address, sign-ups and captchas per address, and accounts in total. A captcha picture works once. It deters casual bots; it would not stop a determined one.
 

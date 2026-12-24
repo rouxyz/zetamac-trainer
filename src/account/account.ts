@@ -8,7 +8,7 @@ import { isPlaying } from "../ui/play";
 import { adoptSettings, invalidate, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
 import { deriveKeys, newDataKey, normaliseUsername, rewrapDataKey, supported, unwrapDataKey } from "./crypto";
-import { shareIfDue } from "./share";
+import { shareIfDue, withdrawLater } from "./share";
 import { freshState, type Local, sync, type SyncState } from "./sync";
 
 interface Account {
@@ -58,7 +58,10 @@ const local = (a: Account): Local => ({
 	async applySettings(s) {
 		const v = s.values as { game?: GameSettings };
 		if (v.game && validateSettings(v.game) !== null) return;
+		const sharedAs = store.settings.shareId;
 		await adoptSettings(s.values, s.at);
+		// Sharing was changed on another device: nothing may stay behind under this one's old id.
+		if (sharedAs && sharedAs !== store.settings.shareId) await withdrawLater(sharedAs);
 	},
 	deletions,
 	deletionsDone,
@@ -103,7 +106,8 @@ export function syncNow(): Promise<void> {
 			busy = null;
 			if (received) invalidate(true);
 			listener(received);
-			void shareIfDue();
+			// Not after a failed sync: games missing here would look deleted.
+			if (!lastError) void shareIfDue();
 		}
 	})();
 	return busy;
@@ -143,6 +147,7 @@ export async function startAccount(): Promise<void> {
 async function forgetSharing(): Promise<void> {
 	if (!store.settings.shareStats) return;
 	store.settings.shareStats = false;
+	store.settings.shareFull = false;
 	store.settings.shareId = "";
 	await saveSettings();
 }

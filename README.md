@@ -1,6 +1,8 @@
-# Zetadrill
+# Zetadrill (beta)
 
-A mental arithmetic trainer inspired by Zetamac.
+A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.github.io/zetamac-trainer/**.
+
+> **This is a public beta.** Things may change or go wrong, so export a backup now and then (Settings → Your data). Found a problem or have an idea? [Open an issue](https://github.com/rouxyz/zetamac-trainer/issues).
 
 - **Zetamac's game, unchanged.** Normal mode is (2–100) ± (2–100) and (2–12) × or ÷ (2–100), for 120 seconds. The next question appears as soon as you type the right answer.
 - **An adaptive coach** that tracks every answer. It learns your pace on every kind of problem, forecasts your score, sets a weekly goal, and builds sessions around the problems worth the most points to you.
@@ -108,18 +110,24 @@ Accounts need the small server in `server/`, which runs on Cloudflare's free pla
 2. Set `ORIGINS` in `wrangler.toml` to the site's address, then run `npx wrangler deploy`. The tables are created on first use.
 3. Put the address it prints in `.env.production` as `VITE_ACCOUNTS_URL=https://…` and rebuild the app. `npm run dev` uses the local server instead.
 
-`MAX_USERS` caps the number of accounts, so strangers cannot use up the free plan.
+`MAX_USERS` caps the number of accounts, so strangers cannot use up the free plan. For the same reason, shared data stops growing at half of the free database (see the limits at the top of `server/accounts.ts`).
 
 After deploying, open the URL on your iPhone in Safari and follow the installation steps above.
 
 ## Privacy
 
-No tracking, and no analytics unless you switch on the anonymous stats described below.
+No tracking, and no analytics unless you choose to share your practice as described below.
 
-- **Without an account or shared stats,** nothing is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files.
+- **Without an account or sharing,** nothing is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files.
 - **With an account,** games and settings are encrypted on the device before they are uploaded, with a key that comes from your password. The server cannot read them, and it never receives the password. It does store the username, how many games there are, their size, and the order they arrived in. Network addresses are used only to count attempts, as a scrambled value that changes daily.
-- **Deleting an account** removes all of it from the server at once.
-- **Anonymous stats (optional, off by default)** are rough averages: practice days, how the projected score changed with practice, and the number of answers, average time and accuracy per problem type, all rounded. Settings shows exactly what would be sent. They are sent at most once a day, without any log-in, under a random id the server stores only in scrambled form, with the month they last arrived. They are never connected to a username. Switching off deletes them, and stats not refreshed for two years are deleted. Their purpose is better starting forecasts and difficulty for new players.
+- **Deleting an account** removes all of it from the server at once. Cloudflare, which hosts the server, keeps recovery copies of the database for up to 7 days.
+- **Sharing is optional and off by default.** Its purpose is to find out which kinds of practice make people faster, and to give new players better forecasts and difficulty. Settings → Help improve Zetadrill shows exactly what each level would send before anything is sent:
+  - **Averages:** practice days, how the projected score changed with practice, and the number of answers, average time and accuracy per problem type, all rounded.
+  - **Everything:** the averages, plus each game: every question, what was typed, the time taken (to a hundredth of a second), the kind of session, and how far apart sessions were. Numbers of six digits or more typed as an answer are left out, in case something private was typed by mistake.
+- **What sharing never includes:** your username, real dates or times, or anything about your device. Days are shifted by a secret number. It is sent at most once a day without any log-in, under a random code that the server keeps only in scrambled form, together with the month it last arrived.
+- **What that means:** nothing stored connects shared data to a username. It is still one row per person rather than a total, so while few people use the app, whoever runs the server could guess whose is whose from things like the number of games.
+- **Changing your mind:** choosing "Off", or going from "Everything" to "Averages", deletes what was shared, and no device can send it again under the same code. Games you delete are deleted from what was shared too, the next time the app shares. Shared data not refreshed for two years is deleted.
+- **Under 13?** Ask a parent before sharing anything.
 
 ## Relationship to Zetamac
 
