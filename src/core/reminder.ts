@@ -32,23 +32,3 @@ export function drilledToday(rule: ReminderRule, sessions: readonly SessionRecor
 export function doneLink(text: string): string {
 	return `shortcuts://run-shortcut?name=${encodeURIComponent(DONE_SHORTCUT)}&input=text&text=${encodeURIComponent(text)}`;
 }
-
-/** The /call-me service takes one plain web request and rings the phone that has its app. */
-export const CALL_URL = "https://callmemcp.com/mcp";
-
-/** A /call-me number is ten digits; spaces and dashes are fine. Null if it cannot be one. */
-export function callNumber(typed: string): string | null {
-	const digits = typed.replace(/[\s()-]/g, "");
-	return /^\d{10}$/.test(digits) ? digits : null;
-}
-
-/** The request body the check shortcut sends to place a call. */
-export function callRequest(number: string): string {
-	return JSON.stringify({
-		jsonrpc: "2.0",
-		id: 1,
-		method: "tools/call",
-		// urgent: the user set this reminder, so it should still ring after a few missed ones.
-		params: { name: "call", arguments: { to: number, from_label: "Zetadrill", urgent: true, question: "You have not done your Zetadrill today. Put the scrolling down and play one game." } },
-	});
-}
