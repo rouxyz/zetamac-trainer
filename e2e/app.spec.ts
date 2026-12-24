@@ -277,9 +277,21 @@ test("scrolling reminder: off by default, set up in Settings, offered once after
 	await page.getByRole("link", { name: /Alarm when you open X or TikTok/ }).click();
 	await page.getByRole("button", { name: "One finished game" }).click();
 	await expect(page.getByRole("link", { name: "Send a test" })).toHaveAttribute("href", /^shortcuts:\/\/run-shortcut\?name=Zetadrill%20Done&input=text&text=test$/);
+	// The optional call: only a ten-digit number gives a request, and it is not kept.
+	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+	const number = page.getByLabel("Your /call-me number");
+	await number.fill("12345");
+	await page.getByRole("button", { name: "Copy request" }).click();
+	await expect(page.locator("#toast")).toContainText("10 digits");
+	await number.fill("555 000 1234");
+	await page.getByRole("button", { name: "Copy request" }).click();
+	await expect(page.locator("#toast")).toContainText("Request copied");
+	const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+	expect(copied.params.arguments.to).toBe("5550001234");
 	// Survives a reload, and the drill already done today counts.
 	await page.reload();
 	await expect(page.getByRole("button", { name: "One finished game" })).toHaveAttribute("aria-pressed", "true");
+	await expect(number).toHaveValue("");
 	await page.goto("/#/home");
 	await expect(off).toHaveAttribute("href", /text=\d{4}-\d{2}-\d{2}$/);
 	// Chromium has no Shortcuts app, so stop the navigation but keep the app's own handler.

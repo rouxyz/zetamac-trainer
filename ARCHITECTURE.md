@@ -87,7 +87,7 @@ A web app cannot see which other apps are open, and iOS gives it no way to sched
 - **The phone** runs a shortcut when X or TikTok opens. It compares a small text file with today's date and starts a timer if they differ. A timer, not a "wait" step, because Shortcuts stops counting waits after a few minutes in the background.
 - **Zetadrill** writes that file, by opening `shortcuts://run-shortcut?name=Zetadrill Done&input=text&text=<yyyy-MM-dd>`. It has to be a link the user taps.
 
-Nothing goes online, so the app still has no backend. The setup steps are in the app because iOS only imports shortcuts that were signed on an Apple device.
+Nothing goes online, so the app still has no backend. As an optional extra the guide can swap the timer for a real call: the *shortcut* sends one web request to the third-party /call-me service. Zetadrill only builds the text to paste, and never stores the number or contacts the service. The setup steps are in the app because iOS only imports shortcuts that were signed on an Apple device.
 
 ## Offline and updates
 

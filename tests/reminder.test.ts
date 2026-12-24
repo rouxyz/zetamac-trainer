@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayStamp, doneLink, drilledToday, TEST_MESSAGE } from "../src/core/reminder";
+import { callNumber, callRequest, dayStamp, doneLink, drilledToday, TEST_MESSAGE } from "../src/core/reminder";
 import { baseline, simulate } from "./sim";
 
 const noon = new Date(2026, 11, 24, 12).getTime();
@@ -30,5 +30,13 @@ describe("scrolling reminder", () => {
 	it("builds the link Apple documents, and the test can never look like a date", () => {
 		expect(doneLink("2026-12-24")).toBe("shortcuts://run-shortcut?name=Zetadrill%20Done&input=text&text=2026-12-24");
 		expect(TEST_MESSAGE).not.toMatch(/\d/);
+	});
+
+	it("builds one valid call request, and only for a ten-digit number", () => {
+		expect(callNumber("555 000-1234")).toBe("5550001234");
+		for (const bad of ["", "07700 900123", "555000123", "55500012345", "abc"]) expect(callNumber(bad)).toBeNull();
+		const r = JSON.parse(callRequest("5550001234"));
+		expect(r).toMatchObject({ jsonrpc: "2.0", method: "tools/call", params: { name: "call", arguments: { to: "5550001234", from_label: "Zetadrill" } } });
+		expect(r.params.arguments.question.length).toBeGreaterThan(20);
 	});
 });

@@ -496,6 +496,7 @@ button.item {
 }
 
 .field input[type="number"],
+.field input[type="text"],
 .field select {
 	width: 84px;
 	height: 36px;

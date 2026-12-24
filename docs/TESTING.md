@@ -4,7 +4,7 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
-**Unit tests: `tests/`, Vitest, 79 tests.**
+**Unit tests: `tests/`, Vitest, 80 tests.**
 
 | File | Covers |
 |---|---|
@@ -25,7 +25,7 @@
 | | **Problem book** scheduling. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work. |
 | | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
 | `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
-| `reminder.test.ts` | **Scrolling reminder:** local dates, what counts as drilled today, and the exact link sent to Shortcuts. |
+| `reminder.test.ts` | **Scrolling reminder:** local dates, what counts as drilled today, the exact link sent to Shortcuts, and the optional call request. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected; skill tags are recomputed. |
 
@@ -67,6 +67,7 @@ Record the date, iOS version and result for each item.
 **Scrolling reminder** (cannot be automated: it needs the Shortcuts app):
 - [ ] From the Home Screen app, "Send a test" opens Shortcuts, runs **Zetadrill Done** and creates `zetadrill.txt`.
 - [ ] Opening TikTok or X then shows the notification and starts a 10-minute timer.
+- [ ] Optional, with the /call-me app: opening TikTok rings the phone.
 - [ ] After a drill, "Switch off today's alarm" runs the shortcut, and opening TikTok does nothing until the next day.
 
 **Interruptions:**
