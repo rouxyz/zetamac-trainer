@@ -72,13 +72,6 @@ export function renderSettings(root: HTMLElement): void {
 		h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: exportData }, "Export JSON"), importButton(false, redraw), importButton(true, redraw)),
 		storageInfo,
 		accountsAvailable() ? [h("h2", null, "Help improve Zetadrill"), shareSection(redraw)] : null,
-		accountsAvailable()
-			? [
-					h("h2", null, "Counting players"),
-					toggle("Count me", st.countMe, (v) => void set(() => (st.countMe = v)).then(countingChanged)),
-					h("p", { class: "small muted" }, "While Zetadrill is open it tells its server that someone is here, so its maker can see how many people use it. It sends a random number that changes every day and how many days ago you last opened the app. Never who you are, or anything about your games."),
-				]
-			: null,
 		h("h2", null, "Reset"),
 		h(
 			"div",
@@ -126,6 +119,14 @@ export function renderSettings(root: HTMLElement): void {
 		h("p", { class: "small muted" }, `Version ${APP_VERSION.replace("-beta", " beta")}. Inspired by Zetamac; independent and not affiliated with it.`),
 		IS_BETA ? h("p", { class: "small muted" }, "This is a beta: things may change or go wrong, so export a backup now and then.") : null,
 		h("p", { class: "small" }, link("Report a problem", `${REPO}/issues`), " · ", link("Privacy", `${REPO}#privacy`)),
+		accountsAvailable()
+			? h(
+					"p",
+					{ class: "small muted" },
+					st.countMe ? "Zetadrill counts how many people use it, without knowing who they are. " : "You are left out of the count of how many people use Zetadrill. ",
+					h("button", { class: "link", type: "button", onclick: () => void set(() => (st.countMe = !st.countMe)).then(countingChanged) }, st.countMe ? "Leave me out" : "Count me again"),
+				)
+			: null,
 		h("button", { class: "btn small", type: "button", onclick: () => void checkForUpdate(true) }, "Check for update"),
 	);
 }

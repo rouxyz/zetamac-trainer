@@ -648,7 +648,7 @@ test.describe("asking about sharing", () => {
 	});
 });
 
-test("counting players: sends a daily random number and nothing else, and has a switch", async ({ browser }, info) => {
+test("counting players: sends a daily random number and nothing else, and 'Leave me out' stops it", async ({ browser }, info) => {
 	const context = await browser.newContext(info.project.use);
 	// The app does not count automated browsers such as this one.
 	await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }));
@@ -673,11 +673,13 @@ test("counting players: sends a daily random number and nothing else, and has a 
 	expect(sent[1].body.k).not.toBe(sent[0].body.k);
 
 	await page.goto("/#/settings");
-	await page.getByLabel("Count me").click();
+	await page.getByRole("button", { name: "Leave me out" }).click();
 	await expect.poll(mark).toBeNull();
 	await page.reload();
 	await page.waitForTimeout(1000);
 	expect(sent).toHaveLength(2);
+	await page.getByRole("button", { name: "Count me again" }).click();
+	await expect.poll(() => sent.length).toBe(3);
 	await context.close();
 });
 

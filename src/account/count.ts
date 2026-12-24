@@ -4,7 +4,8 @@
 // Nothing sent says who anyone is. The code is random and changes every day, so one
 // day cannot be linked to the next. "How many this week" is worked out from `gap`, the
 // number of days since this device last opened the app. No log-in is sent, and nothing
-// about games. Settings has a switch.
+// about games. Everyone is counted unless they ask to be left out, at the bottom of
+// Settings: UK rules (PECR) allow this without asking first only if people can object.
 
 import { store } from "../ui/store";
 import { ACCOUNTS_URL, call } from "./api";
@@ -57,7 +58,7 @@ export function startCounting(): void {
 	document.addEventListener("visibilitychange", () => void sayHere());
 }
 
-/** After the switch in Settings changes. */
+/** After someone asks to be left out, or back in. */
 export function countingChanged(): void {
 	sentAt = 0;
 	if (store.settings.countMe) return void sayHere();
