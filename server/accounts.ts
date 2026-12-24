@@ -78,7 +78,7 @@ export const MAX_SHARED_GAMES = 2000;
  */
 const SHARING_MAX_DB = 250_000_000;
 const SHARED_PUSHES_A_DAY = 1000;
-/** For the same reason, counting stops for the day here. Each device costs about ten rows. */
+/** For the same reason, counting stops for the day here. Each device costs ten to twenty rows. */
 export const MAX_COUNTED_A_DAY = 4000;
 /** Per address, where a whole school can share one. */
 const COUNTED_PER_ADDRESS = 200;
@@ -326,11 +326,17 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 		}
 
 		case "/here": {
-			const { day, k, gap } = body as { day?: unknown; k?: unknown; gap?: unknown };
+			const { day, k, gap, gone } = body as { day?: unknown; k?: unknown; gap?: unknown; gone?: unknown };
 			const whole = (x: unknown, lo: number, hi: number): x is number => Number.isInteger(x) && (x as number) >= lo && (x as number) <= hi;
 			const today = Math.floor(now / DAY);
 			// A day either side, for clocks that are a little off around midnight.
-			if (!whole(day, today - 1, today + 1) || !isStr(k, /^[0-9a-f]{16}$/) || !(gap === null || whole(gap, 1, 30))) throw new Refuse(400, "bad_request");
+			if (!whole(day, today - 1, today + 1) || !isStr(k, /^[0-9a-f]{16}$/)) throw new Refuse(400, "bad_request");
+			if (gone === true) {
+				// The row stays, so that coming back later today does not count twice.
+				await db.prepare("UPDATE here SET seen = 0 WHERE day = ? AND k = ? AND seen > 0").bind(day, k).run();
+				return {};
+			}
+			if (!(gap === null || whole(gap, 1, 30))) throw new Refuse(400, "bad_request");
 			const known = await db.prepare("SELECT seen FROM here WHERE day = ? AND k = ?").bind(day, k).first<{ seen: number }>();
 			if (known) {
 				if (now - known.seen >= MINUTE) await db.prepare("UPDATE here SET seen = ? WHERE day = ? AND k = ?").bind(now, day, k).run();

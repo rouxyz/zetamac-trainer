@@ -247,7 +247,8 @@ describe("counting players", () => {
 		};
 		const device = () => {
 			let mark: Mark | null = null;
-			return async (o: { answered?: boolean; ip?: string } = {}) => {
+			return async (o: { answered?: boolean; ip?: string; gone?: boolean } = {}) => {
+				if (o.gone) return (await s.post("/here", { day: mark!.day, k: mark!.k, gone: true })).status;
 				const m: Mark = markFor(mark, day, () => (++codes).toString(16).padStart(16, "0"));
 				const r = await s.post("/here", { day: m.day, k: m.k, gap: m.gap }, { ip: o.ip });
 				mark = r.status === 200 && o.answered !== false ? { ...m, last: m.day } : m;
@@ -282,6 +283,24 @@ describe("counting players", () => {
 		w.at(20_001);
 		await ada();
 		expect([await w.on(20_001), await w.ever(), await w.now()]).toEqual([1, 2, 1]);
+	});
+
+	it("drops someone who leaves at once, and shows them again when they are back, still counted once", async () => {
+		const w = world();
+		const [ada, bob] = [w.device(), w.device()];
+		w.at(20_000);
+		await ada();
+		await bob();
+		w.at(20_000, 5_000);
+		expect(await ada({ gone: true })).toBe(200);
+		expect(await w.now()).toBe(1);
+		w.at(20_000, 9_000); // back within the minute in which repeats are ignored
+		await ada();
+		expect([await w.now(), await w.on(20_000), await w.ever()]).toEqual([2, 2, 2]);
+		// Leaving never makes a visit out of nothing.
+		expect((await w.post("/here", { day: 20_000, k: "f".repeat(16), gone: true })).status).toBe(200);
+		expect((await w.post("/here", { day: 20_000, k: "ada", gone: true })).status).toBe(400);
+		expect([await w.now(), await w.on(20_000), await w.one("SELECT COUNT(*) FROM here")]).toEqual([2, 2, 2]);
 	});
 
 	it("gets weeks and months right without knowing who anyone is", async () => {

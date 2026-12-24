@@ -654,7 +654,13 @@ test("counting players: sends a daily random number and nothing else, and 'Leave
 	await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }));
 	const page = await context.newPage();
 	const sent: { body: any; auth: string | undefined }[] = [];
-	page.on("request", (r) => void (r.url().endsWith("/here") && r.method() === "POST" && sent.push({ body: JSON.parse(r.postData()!), auth: r.headers().authorization })));
+	const left: any[] = [];
+	context.on("request", (r) => {
+		if (!r.url().endsWith("/here") || r.method() !== "POST") return;
+		const body = JSON.parse(r.postData()!);
+		if (body.gone) left.push(body);
+		else sent.push({ body, auth: r.headers().authorization });
+	});
 	const ok = page.waitForResponse((r) => r.url().endsWith("/here") && r.request().method() === "POST");
 	await page.goto("/");
 	expect((await ok).status()).toBe(200);
@@ -672,14 +678,41 @@ test("counting players: sends a daily random number and nothing else, and 'Leave
 	expect(sent[1].body).toEqual({ day: sent[0].body.day, k: expect.any(String), gap: 3 });
 	expect(sent[1].body.k).not.toBe(sent[0].body.k);
 
+	// Put away and brought back, as when switching apps: it says so each time, as the same visitor.
+	const same = { day: sent[1].body.day, k: sent[1].body.k };
+	/** Do something that should say goodbye. (It can show up twice here: the service worker passes it on.) */
+	const leaving = async (how: () => Promise<unknown>) => {
+		left.length = 0;
+		await how();
+		await expect.poll(() => left.length).toBeGreaterThan(0);
+		for (const x of left) expect(x).toEqual({ ...same, gone: true });
+	};
+	const turn = (state: string) => page.evaluate((s) => {
+		Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+		document.dispatchEvent(new Event("visibilitychange"));
+	}, state);
+	await leaving(() => turn("hidden"));
+	await turn("visible");
+	await expect.poll(() => sent.length).toBe(3);
+	expect(sent[2].body).toMatchObject(same);
+	// Really leaving the page, which only gets through with the service worker's help.
+	await leaving(() => page.goto("about:blank"));
+	await page.goto("/");
+	await expect.poll(() => sent.length).toBe(4);
+
 	await page.goto("/#/settings");
+	await leaving(() => page.getByRole("button", { name: "Leave me out" }).click());
+	await expect.poll(mark).toBeNull();
+	// Changing your mind does not make you someone new.
+	await page.getByRole("button", { name: "Count me again" }).click();
+	await expect.poll(() => sent.length).toBe(5);
+	expect(sent[4].body).toMatchObject(same);
 	await page.getByRole("button", { name: "Leave me out" }).click();
 	await expect.poll(mark).toBeNull();
 	await page.reload();
 	await page.waitForTimeout(1000);
-	expect(sent).toHaveLength(2);
-	await page.getByRole("button", { name: "Count me again" }).click();
-	await expect.poll(() => sent.length).toBe(3);
+	expect(sent).toHaveLength(5);
+	expect(await mark()).toBeNull();
 	await context.close();
 });
 

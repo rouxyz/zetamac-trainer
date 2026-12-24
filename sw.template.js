@@ -27,6 +27,11 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("fetch", (event) => {
 	const req = event.request;
+	// The goodbye a closing page sends (src/account/count.ts). Left to the browser, it is dropped along with the page.
+	if (req.method === "POST" && req.url.endsWith("/here") && (req.headers.get("Content-Type") || "").startsWith("text/plain")) {
+		event.respondWith(req.text().then((body) => fetch(req.url, { method: "POST", body })));
+		return;
+	}
 	if (req.method !== "GET") return;
 	const url = new URL(req.url);
 	if (url.origin !== self.location.origin) return;

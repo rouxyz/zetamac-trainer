@@ -1,5 +1,6 @@
 // Counting players: while the app is on screen it tells the server so, every few
-// minutes. That says how many people are here now, and how many came each day.
+// minutes, and again when it is closed or put away. That says how many people are here
+// now, and how many came each day.
 //
 // Nothing sent says who anyone is. The code is random and changes every day, so one
 // day cannot be linked to the next. "How many this week" is worked out from `gap`, the
@@ -36,13 +37,28 @@ export function markFor(before: Mark | null, today: number, random: () => string
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const save = (m: Mark) => localStorage.setItem(KEY, JSON.stringify(m));
 
+/** What "Leave me out" took off the device. Held until the app closes, so changing your mind does not count you twice. */
+let removed: Mark | null = null;
+const read = () => (JSON.parse(localStorage.getItem(KEY) ?? "null") as Mark | null) ?? removed;
+
+function forget(): void {
+	try {
+		removed = read();
+		localStorage.removeItem(KEY);
+	} catch {
+		/* nothing was kept */
+	}
+}
+
+/** When this page last said it is here; 0 once it has said it left. */
 let sentAt = 0;
 async function sayHere(): Promise<void> {
 	if (!ACCOUNTS_URL || navigator.webdriver) return; // not automated browsers
-	if (!store.settings.countMe || document.visibilityState !== "visible" || navigator.onLine === false || Date.now() - sentAt < 60_000) return;
+	if (!store.settings.countMe) return forget(); // perhaps chosen on another device
+	if (document.visibilityState !== "visible" || navigator.onLine === false || Date.now() - sentAt < 60_000) return;
 	sentAt = Date.now();
 	try {
-		const m = markFor(JSON.parse(localStorage.getItem(KEY) ?? "null") as Mark | null, Math.floor(Date.now() / DAY), newCode);
+		const m = markFor(read(), Math.floor(Date.now() / DAY), newCode);
 		save(m); // before sending: if the answer is lost, the next try is the same person
 		await call("/here", { day: m.day, k: m.k, gap: m.gap });
 		if (store.settings.countMe) save({ ...m, last: m.day });
@@ -51,20 +67,29 @@ async function sayHere(): Promise<void> {
 	}
 }
 
+/** Drop out of "here now" at once. If this gets lost, the server stops counting it after 5 minutes. */
+function sayGone(): void {
+	if (!sentAt) return;
+	sentAt = 0;
+	try {
+		const m = read();
+		// A beacon is still sent while the page closes. As plain text the browser need not ask the server first.
+		if (m) navigator.sendBeacon(`${ACCOUNTS_URL}/here`, JSON.stringify({ day: m.day, k: m.k, gone: true }));
+	} catch {
+		/* no storage, so it was never counted */
+	}
+}
+
 /** Call once at start. */
 export function startCounting(): void {
 	void sayHere();
 	setInterval(() => void sayHere(), EVERY);
-	document.addEventListener("visibilitychange", () => void sayHere());
+	document.addEventListener("visibilitychange", () => (document.visibilityState === "visible" ? void sayHere() : sayGone()));
+	window.addEventListener("pagehide", sayGone); // some browsers close a page without the above
 }
 
 /** After someone asks to be left out, or back in. */
 export function countingChanged(): void {
-	sentAt = 0;
-	if (store.settings.countMe) return void sayHere();
-	try {
-		localStorage.removeItem(KEY);
-	} catch {
-		/* nothing was kept */
-	}
+	if (!store.settings.countMe) sayGone();
+	void sayHere();
 }

@@ -4,7 +4,7 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
-**Unit tests: `tests/`, Vitest, 135 tests.**
+**Unit tests: `tests/`, Vitest, 136 tests.**
 
 | File | Covers |
 |---|---|
@@ -48,7 +48,7 @@
 - standard games showing none of that help;
 - sharing: nothing sent while off, the exact content shown, no log-in, ids or dates attached, once a day, deleted when choosing less, and switching off on one device reaches another that was offline;
 - being asked about sharing: only after the second game, never over a game or its results, after the Home Screen guide, final once answered, and nothing sent before that;
-- counting players: exactly what is sent, a new number each day, and "Leave me out" stopping it;
+- counting players: exactly what is sent, a new number each day, leaving and coming back as the same visitor, and "Leave me out" stopping it;
 - the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app.
 
 **Not covered by automation:** real WebKit and iOS behaviour. That means the system keyboard, Home Screen install, iOS storage policy and suspension. Use the checklist below.
