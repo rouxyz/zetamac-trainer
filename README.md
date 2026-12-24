@@ -3,7 +3,7 @@
 A mental arithmetic trainer inspired by Zetamac.
 
 - **Zetamac's game, unchanged.** Normal mode is (2–100) ± (2–100) and (2–12) × or ÷ (2–100), for 120 seconds. The next question appears as soon as you type the right answer.
-- **An adaptive coach** that tracks every answer. It finds the exact categories where you lose time or make mistakes, then builds targeted, explained sessions.
+- **An adaptive coach** that tracks every answer. It learns your pace on every kind of problem, forecasts your score, sets a weekly goal, and builds sessions around the problems worth the most points to you.
 - **Offline, local-first PWA** for iPhone, with no account, no server and no AI service.
 
 | Document | Contents |
@@ -20,8 +20,14 @@ A mental arithmetic trainer inspired by Zetamac.
 - Full custom ranges and operations.
 - Durations of 30, 60, 120 or 180 s, or any custom length.
 
+**Progress:**
+- Where you are now, where your practice should have put you, and where you are heading, on one chart.
+- A goal each week, and likely dates for your next scores.
+- How many points each problem type would add to your score.
+
 **Modes:**
-- **Adaptive:** a recommended session with its reasons.
+- **Coach:** the recommended next session, with its reasons. Usually a **Score builder**, sometimes **Method** work without a clock, or a plain **Checkpoint** game.
+- In coach sessions, misses come back a few questions later and again on later days, a pace bar follows your speed, and a miss shows the first step of a quicker method.
 - **Focus:** any operation or skill.
 - **Speed**, **Accuracy** (untimed) and **Mixed**.
 - **Benchmark:** fixed rules, comparable over time.

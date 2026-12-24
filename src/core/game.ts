@@ -217,6 +217,7 @@ export class Game {
 			shownAt: live.shownWall,
 			mode: this.opts.mode,
 			adaptive: this.opts.adaptive,
+			...(q.targetMs !== undefined ? { targetMs: q.targetMs } : {}),
 		});
 	}
 

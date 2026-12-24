@@ -220,6 +220,21 @@ body.playing #tabs {
 	padding: 0;
 }
 
+.g-pace {
+	width: 100px;
+	height: 3px;
+	margin-top: 8px;
+	border-radius: 2px;
+	background: var(--surface2);
+	overflow: hidden;
+}
+
+.g-pace > div {
+	height: 100%;
+	background: var(--fg2);
+	transform-origin: left;
+}
+
 .g-hint {
 	margin-top: 10px;
 	min-height: 18px;
@@ -660,10 +675,12 @@ td:first-child {
 	position: relative;
 	margin: 4px 0 6px;
 	--series-1: #338ced;
+	--series-2: #c98500;
 }
 
 :root[data-theme="light"] .chart {
 	--series-1: #257de0;
+	--series-2: #b25000;
 }
 
 .chart svg {
@@ -701,6 +718,103 @@ td:first-child {
 .chart .tip strong {
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
+}
+
+.chart .mark-label {
+	fill: var(--fg);
+	font-size: 11px;
+	font-weight: 600;
+	font-family: var(--font);
+}
+
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	font-size: 12.5px;
+	color: var(--fg2);
+	margin-top: 4px;
+}
+
+.legend span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.key {
+	display: inline-block;
+	width: 14px;
+	height: 0;
+	border-top: 2px solid var(--series-1);
+}
+
+.key.expected {
+	border-color: var(--series-2);
+}
+
+.key.forecast {
+	border-top-style: dashed;
+}
+
+.key.ring {
+	width: 7px;
+	height: 7px;
+	border: 1.2px solid var(--fg2);
+	border-radius: 50%;
+}
+
+.leak {
+	padding: 10px 0;
+	border-bottom: 0.5px solid var(--line);
+}
+
+.leak .bar {
+	height: 8px;
+	margin-top: 6px;
+	background: var(--series-1, var(--accent));
+	border-radius: 0 4px 4px 0;
+	min-width: 2px;
+}
+
+.days {
+	display: inline-flex;
+	gap: 5px;
+	vertical-align: middle;
+}
+
+.days i {
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	border: 1.5px solid var(--fg2);
+}
+
+.days i.on {
+	background: var(--fg);
+	border-color: var(--fg);
+}
+
+.compare {
+	display: flex;
+	gap: 28px;
+	margin: 2px 0 8px;
+}
+
+.compare .v {
+	font-size: 34px;
+	font-weight: 600;
+	line-height: 1.1;
+}
+
+.compare .v.muted {
+	font-weight: 500;
+}
+
+.compare .k {
+	font-size: 12.5px;
+	color: var(--fg2);
+	margin-top: 2px;
 }
 
 .chart-caption {

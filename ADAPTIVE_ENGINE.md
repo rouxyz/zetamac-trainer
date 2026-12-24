@@ -1,6 +1,14 @@
 # Adaptive engine
 
-The engine is deterministic and runs on the device. It uses no AI service and makes no network calls. Its code lives in `src/engine/`, and its tests in `tests/engine.test.ts`. The evidence behind each choice is in `RESEARCH.md`, with section references such as A8 below. Thresholds marked **(tunable)** are design choices, not research findings.
+**In short.** The app learns how long *you* take on *any* Normal problem (§5.1). From that it works out:
+
+- what every session was worth as a Normal score, so training counts and not only full games (§5.2);
+- a learning curve: where you should be, where you are heading, and a goal for each week (§5.3–5.4);
+- which problem types would add the most points, and which exact problems to bring back (§6).
+
+Sections 2–4 describe the older skill profile, which still drives the skill table and the sessions you pick by hand.
+
+The engine is deterministic and runs on the device. It uses no AI service and makes no network calls. Its code lives in `src/engine/`. Its tests are `tests/engine.test.ts` (skill profile), `tests/coach.test.ts` (pace, forecast, coach) and `tests/learner.test.ts` (whole programme on a simulated learner). The evidence behind each choice is in `RESEARCH.md`, with section references such as A8 below. Thresholds marked **(tunable)** are design choices, not research findings.
 
 ## 1. What gets recorded
 
@@ -78,16 +86,18 @@ These use each skill's last **60** answers (the "window") (A9):
 | Status | Rule **(tunable)** |
 |---|---|
 | Not enough data | fewer than 15 answers in total |
-| Needs accuracy | window accuracy < 85% |
+| Needs accuracy | window accuracy < 85%, **and** its 95% interval tops out below 90% |
 | Accurate but slow | accuracy ≥ 85% and speed ratio ≥ 1.25× |
 | Strong | ≥ 25 answers, accuracy ≥ 95%, speed ratio ≤ 1.05× |
 | Developing | anything else |
 
 "Slow" and "inaccurate" are deliberately separate. A skill is never assessed from fewer than 15 answers.
 
+The interval condition matters. With about 40 skills on watch, some skill is always below 85% by luck. Before version 1.1 that alone triggered accuracy work, and the app kept recommending untimed accuracy sessions to a player with an ordinary slip rate.
+
 ### 3.4 Trend: telling a bad day from a real decline
 
-The trend compares the last two sessions that had at least 5 answers in the skill against the up-to-80 answers before them.
+The trend compares the last two sessions that had at least 5 answers in the skill against the up-to-80 answers before them. Times are compared against the pace model (§5.1), so a harder mix of problems does not look like a loss of speed.
 
 - **Deteriorated:** *each* of the two sessions was worse on its own, by ≥ 10 accuracy points or ≥ 20% slower for its difficulty. One bad session can never trigger it.
 - **Dip (fatigue?):** the same pattern, but both sessions were fatigue-flagged.
@@ -97,65 +107,116 @@ The trend compares the last two sessions that had at least 5 answers in the skil
 
 ### 3.5 Fatigue flag (heuristic H3)
 
-Within one session of at least 24 answers, the last third is compared with the first third, using difficulty-adjusted times. The session is flagged if the last third is ≥ 30% slower, or ≥ 15% slower *and* 10 or more points less accurate. Flagged sessions count half in ratings and are named in the report.
+Within one session of at least 24 answers, the last third is compared with the first third, using times adjusted for the exact problems (§5.1). Sessions get harder as they go on, so without that adjustment most of them would be flagged. The session is flagged if the last third is ≥ 30% slower, or ≥ 15% slower *and* 10 or more points less accurate. Flagged sessions count half in ratings and are named in the report. The flag is re-judged from the answers whenever history loads, so improvements to the rule apply to old sessions too.
 
 ### 3.6 Spaced review of mastered skills (A5, hypothesis H1)
 
 A skill enters review when a session shows it at ≥ 90% accuracy and ≤ 1.15× speed (with ≥ 3 answers), after it already has 25+ answers at ≥ 95% window accuracy. Its first review is due 1 day later. A session after the due date that passes the same test doubles the interval, capped at 30 days. A failed review resets it to 1 day.
 
-## 4. Choosing a session (`planner.ts`)
+## 4. Sessions you pick by hand (`planner.ts`)
 
-The planner runs these rules in order:
+Speed, Accuracy, Retention, Mixed and Focus sessions are built from the skill profile. Each one mixes focus skills with near-mastery, review and Normal questions, except Focus, which is only the skill you chose. A pattern tag such as ×7 is targeted only when it is clearly worse than every main category of its operation.
 
-1. **Calibration.** Used when there are fewer than 120 answers, or fewer than 4 main categories with 15+ answers each. The session is a Normal 120-second game.
-2. **Variety guard.** If the last two adaptive sessions had the same type and the same first focus skill, the next one is **Mixed retention**.
-3. **Accuracy (C).** Used when any skill needs accuracy. Focus is up to 2 skills, ranked by `(1 − accuracy) · √n`:
-   - **Format:** 30 questions, untimed.
-   - **Structure:** the first 35% is blocked on the focus skills, then mixed.
-   - **Targets:** expected score 0.68 easing to 0.55, and an accuracy objective of 95%.
-4. **Weakness (A).** Used when any skill has deteriorated.
-5. **Speed (B).** Used when any skill is accurate but slow. Focus is ranked by `log(ratio) · √n`:
-   - **Format:** 90 seconds, targeting an expected score of about 0.7 (easy items).
-   - **Objectives:** a focus median of 85% of the current median, and ≥ 95% accuracy.
-6. **Weakness (A).** Used for the weakest *developing* skills. The session lasts 120 seconds and ramps from comfortable (0.62) to challenging (0.45).
-7. **Mixed retention (D).** Used when every skill is strong. About 40% of questions come from due reviews.
+For these sessions the sampler aims at an expected score. It takes the target from the session's start-to-end ramp, computes the target difficulty β\* = θ − E⁻¹(target), generates 14 questions in the skill and keeps the closest. Ratings update after each answer, so difficulty adapts within the session.
 
-**Other rules:**
-- **Pattern tags vs main categories.** A pattern tag such as ×7 is targeted only when it is **clearly worse than every main category of its operation**: 15% slower, or 1.5× the error rate. Otherwise its main category already explains the weakness. For example, "×7 slow, everything else fine" targets ×7. "Large multiplication slow" targets that category, not every times table.
-- **Never one-sided.** Every planned session mixes question roles:
-  - **Focus:** about 55%, or 70% in accuracy sessions.
-  - **Near mastery:** about 15%. These are the developing skills with the highest accuracy.
-  - **Review:** about 15%. These are due reviews, or else the strong skill practised least recently.
-  - **Normal-mode questions:** the rest.
-- **Overrides.** The user can override the type: Weakness, Speed, Accuracy, Retention or Mixed. They can also pick any focus skill or operation. Settings → Adaptive challenge shifts every target by ±0.08.
+## 5. Where you are, and where you should be
 
-## 5. Choosing each question (`sampler.ts`)
+### 5.1 Pace model (`pace.ts`)
 
-For question *i*, the sampler takes these steps:
+```
+log(time) = a + b·difficulty + Σ wᵢ·featureᵢ
+```
 
-1. Pick a plan component by weight. During the blocked phase it picks only focus components. It never picks the same skill three times in a row when there is a choice.
-2. Compute the target expected score from the start-to-end ramp, then the **target difficulty** β\* = θ − E⁻¹(target).
-3. Generate 14 random questions in that skill and keep the one with difficulty closest to β\*. A question shown in the last 8 is avoided.
-4. After each answer, update an in-session copy of the ratings. Difficulty therefore adapts *within* the session too: fast correct answers raise it, and errors lower it. A unit test checks this.
+The features describe the problem: operation, carries or borrows, size of the smaller number, digits to type, times-table family, whether the ones carry over, and so on. The weights are fitted to your answers by ridge regression, which holds them near zero until the data supports them. One more feature marks untimed sessions, so being unhurried is not mistaken for being slow.
 
-## 6. Explanations and reports
+On the history it was developed against, this explained about half of the variation in answer times. The one-line difficulty model explained about a sixth.
 
-- **Explanations.** Every plan carries:
-  - **reasons:** plain sentences quoting the statistic that triggered them;
-  - **evidence:** the status, accuracy, n, median and speed ratio for each focus skill;
-  - **objectives** and a goal;
-  - the **question mix** with its percentages.
+### 5.2 Projected Normal score
 
-  The Train tab shows all of this, plus the full skill table.
-- **Reports** (`insights.ts`) only claim a change when:
-  - **for times:** both sides have ≥ 8 timed answers and the medians differ by ≥ 10%;
-  - **for accuracy:** a two-proportion z-test passes at about 95% (|z| > 1.96).
+A Normal game is a known mix of 30 **problem types** (`core/buckets.ts`), each with an exact share. So the average time per question, and hence the score, follows from the pace model.
 
-  Otherwise the report says "no clear change", or that there are too few answers to compare. Score trends need at least 3 earlier games with the same rules. There is no motivational filler.
+Any set of answers is then converted by comparing the time it took with the time the model expects for those same problems. Slips and slow answers count for the time they cost. **"You now"** uses recent answers, halving in weight every 200.
 
-## 7. Known limitations
+### 5.3 Learning curve (`trajectory.ts`)
+
+```
+time(x) = limit + (start − limit) · e^(−x/τ)
+```
+
+- **Shape.** Exponential, which individual learners follow better than a power law (A12).
+- **x is effective practice days,** not calendar days or questions. A day with *n* answers is worth 1 − e^(−n/150): 150 answers give 0.63, 250 give 0.81, 1,000 give 1.0. Doing a week's practice in one day therefore counts as about one day. **(tunable)**
+- **limit** lies between your own fastest possible average (your time on facts you already know) and no improvement at all.
+- **τ** has a prior median of 20 practice days, with a wide spread of 4 to 100. **(tunable)**
+
+A few days of data cannot settle the limit or τ. So the app keeps about 3,300 possible curves, weights each by how well it fits, and reports the spread. Early on, the forecast is mostly the prior; your data takes over as days accumulate, and the Progress page says so.
+
+### 5.4 What is shown
+
+| On the page | How it is computed |
+|---|---|
+| **Where you should be** | The curve fitted to data from **before this week**, read off at the practice you have actually done. It is a real prediction, not a line drawn through the answer. |
+| **On track / ahead / behind** | Behind or ahead only if your form's 80% range excludes the prediction. |
+| **"Every planned day would have put you nearer N"** | The same curve at the planned rhythm. This separates practising less than planned from improving more slowly than expected. |
+| **This week's goal** | Set from data before Monday: the central forecast for a full week, rounded up, and at least one point up. About an even chance if the practice is done. It cannot move during the week. |
+| **What comes next** | The next multiples of 5, with the middle 60% of dates. "Not on your current curve yet" means fewer than half of the curves ever get there. |
+| **Shaded area** | The middle 90% of curves. In simulation it caught 84–100% of learners one to four weeks ahead, across learning speeds from very fast to almost none. |
+
+## 6. The coach (`coach.ts`)
+
+### 6.1 Where the points are (`leaks.ts`)
+
+For each problem type the app compares your average time with the time on your better answers (35th percentile). The points on offer are what a Normal score would gain if that type always ran at your better pace. A type can be worth training because it is slow (12 × a bigger number) or because it is common (one-borrow subtraction is 11% of a game).
+
+Priority = points on offer, then:
+
+- × 2 for the narrow × and ÷ types, because gains are largely problem-specific (A1);
+- reduced for every answer already given to that type today;
+- raised slightly where there is little data.
+
+### 6.2 Choosing the session
+
+In order:
+
+1. **Calibration.** Fewer than 120 answers, or fewer than 4 main categories measured.
+2. **Checkpoint.** A plain Normal game with no help: after 300 training answers without one, or two days and 60 answers. Without these there is no evidence that training transfers.
+3. **Method work.** Untimed, 24 questions, one problem type, with the first step worked out for the first three. Used when overall accuracy is clearly below 85%, when a focus type is clearly below 85%, or when it is **stuck**: 60+ answers over 6+ days in three weeks with no gain. At most one session in four.
+4. **Score builder.** The default: 120 seconds.
+   - about half on the top type of each family (+, −, ×, ÷), shared by priority;
+   - about a sixth from the problem book;
+   - up to 8% on types with fewer than 12 answers;
+   - the rest Normal questions.
+
+### 6.3 Inside a coach session (`sampler.ts`)
+
+- **Re-tests.** A miss, or an answer 1.6× slower than usual for that problem, comes back 4 to 6 questions later, up to three times.
+- **Pace bar.** A target time for each exact problem, starting at 0.9× your typical time. It tightens by 1.5% when beaten and eases by 2.8% when not, which settles at about two beaten in three. Nothing happens when it runs out.
+- **First step after a miss.** For example `12 × 47` shows "Try 470 + 94". The question stays open and the answer is not given. Never shown in Normal, Benchmark or checkpoint games.
+- **Easier to harder** within each type, using the pace model.
+
+### 6.4 Problem book (`deck.ts`)
+
+Every Normal-range problem you miss or are clearly slow on is kept. It can return from the next day, then 3 and 7 days after each clean answer. Three clean answers on separate days clear it; a miss starts it again. × and ÷ problems come first, because a Normal game draws them from a pool nine times smaller than + and −.
+
+### 6.5 What the simulations say
+
+`tests/learner.ts` is a simulated learner with explicit assumptions. It was used to compare plans, and the result is worth knowing:
+
+- **The old engine did worse than simply playing Normal games,** by 1 to 4 points after 15 days.
+- **The new targeting is level with plain play:** between 0.8 points behind and 0.3 ahead after three weeks. Even a perfect chooser, which can see the learner's true state, gains only about 0.3 to 1.7 points over 12 days.
+- So choosing *what* to practise is a small lever. The larger bets are re-tests, pace pressure, methods and spreading practice over days. The simulation does not model those, so **only your checkpoint games can show whether they work.**
+
+## 7. Reports
+
+- **Explanations.** Every plan carries its reasons, the statistics behind them, its goal and its question mix. The Train tab shows all of it.
+- **After a coach session** the report gives the projected score before and after, how often the pace was beaten, and how many misses were put right.
+- **Claims of change** (`insights.ts`) need ≥ 8 timed answers on both sides and a 10% difference in medians, or a two-proportion z-test at about 95% for accuracy. Otherwise the report says "no clear change".
+
+## 8. Known limitations
 
 - **Difficulty is a heuristic, not learned per item.** With one user, item difficulty and ability are hard to separate; ratings absorb per-skill offsets instead.
 - **Speed is relative to the user's own typical skill.** A user who is uniformly slow sees no "slow" skills. In that case the Speed mode and absolute medians are the tools.
+- **The forecast assumes the curve keeps its shape.** Real progress can jump when a method changes (A12). A checkpoint will show it; the forecast will lag by a few days.
+- **"Effective practice days" is a design choice.** Spreading practice out is well supported; the exact formula is not.
+- **Changing the planned days per week recomputes past goals too,** because goals are derived from history and not stored.
 - **The thresholds are reasonable defaults, not validated parameters.** This applies to 15/25 observations, 85/95% accuracy, 1.25× speed, and the review intervals. The Benchmark mode exists so their real effect can be checked over time (H2).
 - **"Right first time" counts typos as errors.** The engine cannot tell a slip from a retrieval error.

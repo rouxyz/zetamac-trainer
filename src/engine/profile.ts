@@ -5,6 +5,7 @@
 import { allSkills, skillInfo } from "../core/skills";
 import { linearFit, median, quantile, wilson } from "../core/stats";
 import type { Op, QuestionRecord, SessionRecord } from "../core/types";
+import { fitPace, logMs, type PaceModel, typicalMs } from "./pace";
 import { INITIAL_RATING, type Rating, srtScore, updateRating } from "./rating";
 
 export const MIN_OBS = 15; // below this a skill is "not enough data"
@@ -12,6 +13,8 @@ export const STRONG_MIN_OBS = 25;
 export const WINDOW = 60; // recent observations used for status
 export const SLOW_RATIO = 1.25;
 export const ACC_NEEDS_WORK = 0.85;
+/** ...and the 95% interval must top out below this, so ordinary bad luck cannot trigger it. */
+export const ACC_NEEDS_WORK_HI = 0.9;
 export const ACC_STRONG = 0.95;
 export const DAY = 86_400_000;
 const FATIGUE_WEIGHT = 0.5;
@@ -49,6 +52,8 @@ export interface Obs {
 	correct: boolean;
 	/** log(rt) minus the user's expected log(rt) for that difficulty; null if timing unusable. */
 	resid: number | null;
+	/** The same against the full pace model, so a different mix of problems never looks like a change in speed. */
+	fair: number | null;
 	rtMs: number | null;
 	difficulty: number;
 }
@@ -116,21 +121,18 @@ export function expectedMs(m: SpeedModel, difficulty: number): number {
 }
 
 /**
- * Possible fatigue inside one session: the last third is clearly slower (relative
- * to difficulty) and/or less accurate than the first third. Heuristic H3.
+ * Possible fatigue inside one session: the last third is clearly slower *for those
+ * exact problems* than the first third. Sessions get harder as they go on, so the
+ * comparison has to allow for the problems themselves. Heuristic H3.
  */
-export function detectFatigue(records: readonly QuestionRecord[], speed: SpeedModel): boolean {
+export function detectFatigue(records: readonly QuestionRecord[], pace: PaceModel): boolean {
 	const rs = records.filter((r) => r.solved || r.wrong.length > 0);
 	if (rs.length < 24) return false;
 	const third = Math.floor(rs.length / 3);
 	const first = rs.slice(0, third);
 	const last = rs.slice(rs.length - third);
 	const res = (xs: readonly QuestionRecord[]) =>
-		median(
-			xs
-				.filter((r) => r.reliable && r.firstTryCorrect && r.rtMs)
-				.map((r) => Math.log(r.rtMs!) - (speed.a + speed.b * r.difficulty)),
-		);
+		median(xs.filter((r) => r.reliable && r.firstTryCorrect && r.rtMs).map((r) => logMs(r) - Math.log(typicalMs(pace, r))));
 	const acc = (xs: readonly QuestionRecord[]) => xs.filter((r) => r.firstTryCorrect).length / xs.length;
 	const slow = res(last) - res(first);
 	const accDrop = acc(first) - acc(last);
@@ -154,6 +156,7 @@ export function buildProfile(
 ): Profile {
 	const qs = [...questions].sort((x, y) => x.shownAt - y.shownAt || x.idx - y.idx);
 	const speed = fitSpeed(qs);
+	const pace = fitPace(qs);
 	const fatigueSessions = new Set(sessions.filter((s) => s.fatigue).map((s) => s.id));
 	const sessionEnd = new Map(sessions.map((s) => [s.id, s.endedAt]));
 
@@ -228,6 +231,7 @@ export function buildProfile(
 				session: q.sessionId,
 				correct: q.firstTryCorrect,
 				resid,
+				fair: resid === null ? null : logMs(q) - Math.log(typicalMs(pace, q)),
 				rtMs: timed && q.firstTryCorrect ? q.rtMs : null,
 				difficulty: q.difficulty,
 			});
@@ -288,7 +292,7 @@ function summariseSkill(
 	const n = obs.length;
 	let status: Status;
 	if (n < MIN_OBS) status = "insufficient";
-	else if (accuracy < ACC_NEEDS_WORK) status = "inaccurate";
+	else if (accuracy < ACC_NEEDS_WORK && ci.hi < ACC_NEEDS_WORK_HI) status = "inaccurate";
 	else if (speedRatio >= SLOW_RATIO) status = "slow";
 	else if (n >= STRONG_MIN_OBS && accuracy >= ACC_STRONG && !(speedRatio > 1.05)) status = "strong";
 	else status = "developing";
@@ -340,7 +344,7 @@ export function trendOf(obs: readonly Obs[], fatigue: Set<string>): { trend: Tre
 		.slice(-80);
 	if (before.length < 20) return { trend: "unknown", note: "Needs more earlier history to compare against." };
 	const acc = (xs: readonly Obs[]) => xs.filter((o) => o.correct).length / xs.length;
-	const res = (xs: readonly Obs[]) => median(xs.flatMap((o) => (o.resid !== null ? [o.resid] : [])));
+	const res = (xs: readonly Obs[]) => median(xs.flatMap((o) => (o.fair !== null ? [o.fair] : [])));
 	const baseAcc = acc(before);
 	const baseRes = res(before);
 	const worse = (g: readonly Obs[]) =>

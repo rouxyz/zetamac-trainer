@@ -1,27 +1,39 @@
-// Adaptive training: the recommended session with its full explanation, user
-// overrides, focus selection, and the skill profile it was derived from.
+// Training: the coach's next session with its full explanation, user overrides,
+// focus selection, and the skill profile.
 
-import { allSkills, OP_LABEL } from "../../core/skills";
+import { bucket } from "../../core/buckets";
+import { methodFor } from "../../core/methods";
+import { allSkills, OP_LABEL, skillLabel } from "../../core/skills";
 import { fmtPct, fmtSec } from "../../core/stats";
 import type { Op, SessionKind, SessionPlan } from "../../core/types";
+import { recommend } from "../../engine/coach";
 import { planSession } from "../../engine/planner";
 import type { Profile } from "../../engine/profile";
 import { chips, h, mount } from "../dom";
 import { planConfig, startGame } from "../play";
-import { data, recentPlans, store } from "../store";
+import { data, nextPlan, store } from "../store";
 import { skillTable } from "./common";
 
 const KIND_DESC: Record<SessionKind, string> = {
 	calibration: "Builds your profile with a standard game.",
-	weakness: "Weakness correction: targets your weakest skills, easing in then getting harder.",
-	speed: "Speed development: accurate-but-slow skills, practised fast.",
-	accuracy: "Accuracy development: untimed, errors first, speed later.",
-	retention: "Mixed retention: strong and weak skills interleaved, with due reviews.",
-	focus: "Focus: the skill you chose.",
-	mixed: "Mixed: everything interleaved, difficulty widening.",
+	checkpoint: "A plain Normal game with no help, to see what training has changed.",
+	builder: "The problem types worth most to your score, plus problems you missed before, against a pace that follows you.",
+	method: "No clock. One problem type, done with a quicker method.",
+	weakness: "Targets your weakest skills, easing in then getting harder.",
+	speed: "Accurate-but-slow skills, practised fast.",
+	accuracy: "Untimed: errors first, speed later.",
+	retention: "Strong and weak skills interleaved, with due reviews.",
+	focus: "The skill you chose.",
+	mixed: "Everything interleaved, difficulty widening.",
 };
 
-type Choice = "auto" | SessionKind;
+type Choice = "auto" | "builder" | "method" | "speed" | "accuracy" | "retention" | "mixed";
+
+function planFor(choice: Choice, d: Awaited<ReturnType<typeof data>>): SessionPlan {
+	if (choice === "auto") return (store.plan ??= nextPlan(d));
+	if (choice === "builder" || choice === "method") return recommend(d.coach, d.profile, { kind: choice });
+	return planSession(d.profile, { kind: choice });
+}
 
 export async function renderTrain(root: HTMLElement, sub: string | undefined): Promise<void> {
 	mount(root, h("h1", null, "Train"), h("p", { class: "muted" }, "Analysing your history…"));
@@ -30,11 +42,7 @@ export async function renderTrain(root: HTMLElement, sub: string | undefined): P
 	let choice: Choice = "auto";
 	const body = h("div");
 	const draw = () => {
-		const plan =
-			choice === "auto"
-				? (store.plan ?? planSession(d.profile, { recentPlans: recentPlans(d.sessions) }))
-				: planSession(d.profile, { kind: choice });
-		if (choice === "auto") store.plan = plan;
+		const plan = planFor(choice, d);
 		mount(
 			body,
 			planCard(plan),
@@ -42,7 +50,8 @@ export async function renderTrain(root: HTMLElement, sub: string | undefined): P
 			chips<Choice>(
 				[
 					{ value: "auto", label: "Recommended" },
-					{ value: "weakness", label: "Weakness" },
+					{ value: "builder", label: "Score builder" },
+					{ value: "method", label: "Method" },
 					{ value: "speed", label: "Speed" },
 					{ value: "accuracy", label: "Accuracy" },
 					{ value: "retention", label: "Retention" },
@@ -63,15 +72,16 @@ export async function renderTrain(root: HTMLElement, sub: string | undefined): P
 }
 
 function planCard(plan: SessionPlan): HTMLElement {
-	const mode = plan.kind === "calibration" ? "standard" : plan.kind === "focus" ? "focus" : plan.kind === "speed" || plan.kind === "accuracy" || plan.kind === "mixed" ? plan.kind : "adaptive";
 	const focus = plan.components.filter((c) => c.role !== "mixed" || c.skill !== "mixed");
-	const roleName = { focus: "Focus", near: "Near mastery", review: "Review", mixed: "Mixed" } as const;
+	const roleName = { focus: "Focus", near: "Near mastery", review: "Review", mixed: "Mixed", repair: "Problem book", probe: "Not enough data yet" } as const;
 	const dl = (k: string, v: string) => h("div", { class: "field" }, h("span", { class: "muted" }, k), h("span", { class: "num", style: "text-align:right" }, v));
+	const methods = plan.components.filter((c) => c.role === "focus").map((c) => ({ key: c.skill, m: bucket(c.skill) ? methodFor(c.skill) : null })).filter((x) => x.m);
+	const plain = plan.kind === "checkpoint" || plan.kind === "calibration";
 	const mixedShare = plan.components.filter((c) => c.skill === "mixed").reduce((a, c) => a + c.weight, 0);
 	return h(
 		"div",
 		null,
-		h("div", { class: "card" }, h("h3", null, plan.title), h("p", { class: "muted small" }, KIND_DESC[plan.kind]), h("button", { class: "btn primary big", type: "button", onclick: () => startGame(planConfig(plan, mode)) }, "Start session")),
+		h("div", { class: "card" }, h("h3", null, plan.title), h("p", { class: "muted small" }, KIND_DESC[plan.kind]), h("button", { class: "btn primary big", type: "button", onclick: () => startGame(planConfig(plan)) }, "Start session")),
 		h("h2", null, "What the system found"),
 		h("ul", { class: "insights" }, plan.reasons.map((r) => h("li", { class: "info" }, r))),
 		plan.evidence.length
@@ -79,10 +89,10 @@ function planCard(plan: SessionPlan): HTMLElement {
 			: null,
 		h("h2", null, "Session"),
 		dl("Length", plan.durationSec !== null ? `${plan.durationSec} s (≈ ${plan.estimatedQuestions} questions)` : `${plan.questionCount} questions, untimed`),
-		dl("Difficulty", describeTarget(plan)),
-		dl("Accuracy objective", fmtPct(plan.accuracyObjective)),
-		dl("Speed objective", plan.speedObjectiveMs ? `median ≤ ${fmtSec(plan.speedObjectiveMs)}` : "–"),
-		dl("Includes review of mastered skills", plan.includesReview ? "Yes" : "No"),
+		dl("Difficulty", plan.kind === "builder" || plan.kind === "method" ? "easier → harder" : plain ? "real game" : describeTarget(plan)),
+		plain ? null : dl("Accuracy objective", fmtPct(plan.accuracyObjective)),
+		plain ? null : dl("Speed objective", plan.paceFactor !== undefined ? "beat the pace bar on 2 in 3" : plan.speedObjectiveMs ? `median ≤ ${fmtSec(plan.speedObjectiveMs)}` : "–"),
+		plain ? null : dl(plan.repair ? "Problems from your book" : "Includes review of mastered skills", plan.repair ? String(plan.repair.length) : plan.includesReview ? "Yes" : "No"),
 		h("h2", null, "Question mix"),
 		h(
 			"div",
@@ -92,6 +102,12 @@ function planCard(plan: SessionPlan): HTMLElement {
 				.map((c) => h("div", { class: "spread" }, h("span", null, `${skillName(c.skill)}`, h("span", { class: "small muted" }, ` · ${roleName[c.role]}`)), h("span", { class: "num muted" }, fmtPct(c.weight)))),
 			mixedShare > 0 ? h("div", { class: "spread" }, h("span", null, "Normal-mode questions"), h("span", { class: "num muted" }, fmtPct(mixedShare))) : null,
 		),
+		methods.length
+			? [
+					h("h2", null, "Quick methods for this session"),
+					h("div", { class: "list" }, methods.map(({ key, m }) => h("div", null, h("div", null, skillName(key)), h("div", { class: "small muted" }, m!.how), h("div", { class: "small num" }, m!.example)))),
+				]
+			: null,
 		h("h2", null, "Goal"),
 		h("p", null, plan.goal),
 	);
@@ -104,7 +120,7 @@ function describeTarget(plan: SessionPlan): string {
 }
 
 function skillName(key: string): string {
-	return allSkills().find((s) => s.key === key)?.label ?? key;
+	return key === "deck" ? "Problems you missed or were slow on" : (bucket(key)?.label ?? skillLabel(key));
 }
 
 function profileSection(p: Profile): HTMLElement[] {

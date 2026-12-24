@@ -9,13 +9,20 @@ src/
     types.ts             persisted record shapes
     skills.ts            skill taxonomy, carries/borrows, item difficulty, makeQuestion
     generate.ts          Zetamac presets + rules, seeded RNG, skill-targeted generators
+    buckets.ts           the 30 problem types of a Normal game, with exact shares and generators
+    methods.ts           quick methods, and the first step for one exact problem
     game.ts              the game state machine (clock injected)
     stats.ts             median/quantiles, Wilson interval, OLS
   engine/                adaptive engine, unit tested, no DOM (see ADAPTIVE_ENGINE.md)
     rating.ts            SRT score, expected score, Elo update
     profile.ts           replay history → ratings, stats, status, trends, reviews, fatigue
-    planner.ts           profile → explained SessionPlan
-    sampler.ts           plan → next question, in-session adaptation
+    pace.ts              personal time model for any problem; projected Normal score
+    trajectory.ts        learning curve, expected path, weekly goals, milestones
+    leaks.ts             points on offer per problem type
+    deck.ts              problem book: exact problems to bring back, and when
+    coach.ts             all of the above in one object; recommends the next session
+    planner.ts           sessions the user picks by hand, and calibration
+    sampler.ts           plan → next question: re-tests, pace target, in-session adaptation
     insights.ts          post-session, weekly and monthly reports
   data/
     db.ts                IndexedDB wrapper (sessions, questions, kv)
@@ -24,9 +31,9 @@ src/
     play.ts              binds Game to the game layer: input, focus, timer, visibility, saving
     results.ts           end-of-game screen and report
     store.ts             settings + cached history/profile, invalidated on every write
-    charts.ts            SVG line/bar/scatter with tooltips and table views
+    charts.ts            SVG line/bar/scatter and the trajectory chart, with tooltips and table views
     sw-client.ts         service-worker registration and update prompt
-    views/               home, play setup, train, stats (lazy chunk), history, settings
+    views/               home, progress, play setup, train, stats (lazy chunk), history, settings
   main.ts                boot, tab bar, hash router
 sw.template.js           service worker; vite.config.ts injects the precache list + version
 tests/                   Vitest: core, engine (with a simulated player), data (fake-indexeddb)
@@ -43,7 +50,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 
 **Storage rules:**
 - **Integrity.** A finished game is written in **one transaction** (session plus all its questions), with stable ids. A retry, or importing the same backup twice, can never create duplicates.
-- **Derived data.** Skill ratings, trends and review schedules are **not stored**. They are recomputed from the history (deterministic replay), so they cannot drift from it.
+- **Derived data.** Skill ratings, trends, review schedules, forecasts, weekly goals and the problem book are **not stored**. They are recomputed from the history (deterministic replay), so they cannot drift from it.
 - **Schema changes.** Bump `DB_VERSION`, add an `onupgradeneeded` step, and bump `BACKUP_VERSION` if the export shape changes. Import rejects backups from newer versions.
 
 ## Game loop and timing
@@ -87,6 +94,6 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 ## Performance notes
 
-- **Bundle size.** The main bundle is about 26 KB gzipped, with no runtime dependencies. Analytics is a separate chunk of about 5 KB, loaded when the Stats tab opens.
+- **Bundle size.** The main bundle is about 40 KB gzipped, with no runtime dependencies. Analytics is a separate chunk of about 3 KB, loaded when the Stats tab opens.
 - **Light game screen.** It updates 4 text nodes. The timer only touches the DOM when the displayed second changes.
-- **Analytics cost.** Building the profile replays the whole history. That is milliseconds for thousands of answers. At very large histories (more than 100k answers) it could be moved to a worker. That is not needed yet.
+- **Analytics cost.** The profile and coach are rebuilt from the whole history after each game: about 60 ms for 2,000 answers and 400 ms for 24,000, measured on a server, so slower on a phone. It runs after the results screen is already showing. If it ever becomes noticeable, move it to a worker.

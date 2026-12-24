@@ -52,6 +52,7 @@ export async function renderStats(root: HTMLElement): Promise<void> {
 	mount(
 		root,
 		h("h1", null, "Analytics"),
+		h("p", null, h("a", { href: "#/progress", class: "link small" }, "Forecast and goals: Progress →")),
 		h("h2", null, "Overview"),
 		h(
 			"div",

@@ -35,6 +35,8 @@ export function renderSettings(root: HTMLElement): void {
 		h("h2", null, "During a game"),
 		toggle("Highlight wrong answers in red", st.highlightWrong, (v) => void set(() => (st.highlightWrong = v))),
 		toggle("Show the answer after 2 wrong tries", st.revealAfter > 0, (v) => void set(() => (st.revealAfter = v ? 2 : 0))),
+		toggle("Pace bar in coach sessions", st.paceBar, (v) => void set(() => (st.paceBar = v))),
+		toggle("Show a first step after a mistake (training only)", st.methodHints, (v) => void set(() => (st.methodHints = v))),
 		h("p", { class: "small muted" }, "Answers are checked as you type, like Zetamac: a correct answer moves on instantly, so the keypad never needs a return key."),
 		h("h2", null, "Adaptive challenge"),
 		chips<Challenge>(
@@ -46,10 +48,10 @@ export function renderSettings(root: HTMLElement): void {
 			st.challenge,
 			(v) => void set(() => (st.challenge = v)),
 		),
-		h("p", { class: "small muted" }, "Shifts how hard adaptive questions are relative to your ratings. Standard aims for roughly 80% fast-correct answers on focus skills."),
+		h("p", { class: "small muted" }, "Shifts the pace target in coach sessions, and how hard questions are in the sessions you pick yourself. Hard means a tighter pace and harder questions."),
 		h("h2", null, "Your data"),
 		h("p", { class: "small muted" }, "Everything stays on this device. Nothing is sent anywhere. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate)."),
-		h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: exportData }, "Export JSON"), importButton(false), importButton(true)),
+		h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: exportData }, "Export JSON"), importButton(false, redraw), importButton(true, redraw)),
 		storageInfo,
 		h("h2", null, "Reset"),
 		h(
@@ -150,7 +152,7 @@ async function exportData(): Promise<void> {
 	toast(`Exported ${backup.sessions.length} sessions`);
 }
 
-function importButton(replace: boolean): HTMLElement {
+function importButton(replace: boolean, redraw: () => void): HTMLElement {
 	const input = h("input", { type: "file", accept: "application/json,.json", hidden: true });
 	input.addEventListener("change", async () => {
 		const f = input.files?.[0];
@@ -170,7 +172,10 @@ function importButton(replace: boolean): HTMLElement {
 		await bulkPut(r.sessions, r.questions, replace ? settings : null, replace);
 		invalidate();
 		store.plan = null;
-		if (replace) await loadSettings();
+		if (replace) {
+			await loadSettings();
+			redraw(); // this page still shows, and would edit, the settings from before
+		}
 		toast(`Imported ${r.sessions.length} sessions`);
 	});
 	return h(

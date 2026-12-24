@@ -1,4 +1,7 @@
+import { writeFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { makeBackup } from "../src/data/backup";
+import { baseline, simulate } from "../tests/sim";
 
 function solve(text: string): number {
 	const [a, op, b] = text.trim().split(" ");
@@ -158,6 +161,9 @@ test("export then import (replace) restores data", async ({ page }) => {
 	await page.goto("/#/settings");
 	await page.locator('input[type="file"]').nth(1).setInputFiles(file!);
 	await expect(page.locator("#toast")).toContainText("Imported 1 sessions");
+	// Settings changed straight after a restore must stick.
+	await page.getByRole("button", { name: "Light", exact: true }).click();
+	await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 	await page.goto("/#/history");
 	await expect(page.locator("#app")).toContainText("Normal · 120 s");
 });
@@ -176,4 +182,79 @@ test("all tabs render without errors", async ({ page }) => {
 	await page.goto("/#/train/focus");
 	await expect(page.locator("#app")).toContainText("Times tables");
 	expect(errors).toEqual([]);
+});
+
+/** Import two weeks of simulated history so the coach has something to work with. */
+async function withHistory(page: Page, file: string): Promise<void> {
+	const DAY = 86_400_000;
+	const runs = [12, 11, 10, 8, 5, 4, 3].map((ago, i) => simulate(baseline, { start: Date.now() - ago * DAY, count: 130, seed: 900 + i }));
+	writeFileSync(file, JSON.stringify(makeBackup(runs.map((r) => r.session), runs.flatMap((r) => r.questions), {}, "e2e")));
+	page.on("dialog", (d) => d.accept());
+	await page.goto("/#/settings");
+	await page.locator('input[type="file"]').nth(1).setInputFiles(file);
+	await expect(page.locator("#toast")).toContainText("Imported 7 sessions");
+}
+
+test("progress shows where you are, where you should be, and moves with the planned days", async ({ page }, info) => {
+	await withHistory(page, info.outputPath("history.json"));
+	await page.goto("/#/home");
+	await expect(page.locator("#app")).toContainText("Where you should be");
+	await page.getByRole("link", { name: "See all" }).click();
+	const app = page.locator("#app");
+	await expect(app).toContainText("This week's goal");
+	await expect(app).toContainText("Where your points are");
+	await expect(app.locator(".chart svg").first()).toBeVisible();
+	await expect(app.locator(".legend")).toContainText("Forecast");
+	const next = app.locator("h2", { hasText: "What comes next" }).locator("xpath=following-sibling::div[1]");
+	const before = await next.textContent();
+	await app.getByRole("button", { name: "2", exact: true }).click();
+	await expect(next).not.toHaveText(before!);
+	await page.reload();
+	await expect(app.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a coach session shows a pace bar, a first step after a miss, and brings the miss back", async ({ page }, info) => {
+	await withHistory(page, info.outputPath("history.json"));
+	await page.goto("/#/train");
+	await page.getByRole("button", { name: "Score builder" }).click();
+	await expect(page.locator("#app")).toContainText("points per game");
+	await page.getByRole("button", { name: "Start session" }).click();
+	await expect(page.locator(".g-pace")).toBeVisible();
+	const input = page.locator(".g-input");
+	let missed = "";
+	const asked: string[] = [];
+	for (let i = 0; i < 24; i++) {
+		const text = (await page.locator(".g-problem").textContent())!;
+		asked.push(text);
+		const ans = solve(text);
+		const [a, op, b] = text.split(" ");
+		// Miss the first big multiplication or borrow-free-to-split subtraction: those always have a first step.
+		if (!missed && (op === "×" ? Math.min(+a, +b) !== 10 && Math.max(+a, +b) > 12 : op === "+" && +b % 10 !== 0 && +a % 10 !== 0 && +a > 10 && +b > 10)) {
+			missed = text;
+			await input.pressSequentially(String(ans % 10 === 9 ? ans - 1 : ans + 1));
+			await expect(page.locator(".g-hint")).toHaveText(/^Try .*\d/);
+			await expect(page.locator(".g-hint")).not.toContainText(String(ans));
+			await input.fill("");
+		}
+		await input.pressSequentially(String(ans));
+		await expect(page.locator(".g-score")).toHaveText(`Score: ${i + 1}`);
+		if (missed && asked.length - asked.indexOf(missed) > 9) break;
+	}
+	expect(missed).not.toBe("");
+	expect(asked.filter((t) => t === missed).length).toBe(2);
+	await page.getByRole("button", { name: "End game" }).click();
+	await expect(page.locator("#overlay")).toContainText("Projected Normal score");
+	await expect(page.locator("#overlay")).toContainText("Beat the pace on");
+	await expect(page.locator("#overlay")).toContainText("1 missed, 1 put right");
+});
+
+test("standard games stay plain Zetamac: no pace bar and no method hints", async ({ page }, info) => {
+	await withHistory(page, info.outputPath("history.json"));
+	await page.goto("/#/home");
+	await page.getByRole("button", { name: "Start" }).first().click();
+	await expect(page.locator(".g-pace")).toBeHidden();
+	const ans = solve((await page.locator(".g-problem").textContent())!);
+	await page.locator(".g-input").pressSequentially(String(ans % 10 === 9 ? ans - 1 : ans + 1));
+	await expect(page.locator(".g-input")).toHaveClass(/wrong/);
+	await expect(page.locator(".g-hint")).toHaveText("");
 });

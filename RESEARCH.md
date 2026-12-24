@@ -55,7 +55,7 @@ This document records what the training design rests on. It covers two areas: th
 **Implications for the app:**
 
 - The value over plain Zetamac is *targeting*: sessions aim at measured weaknesses, with immediate feedback.
-- The app makes **no promises** about how much improvement to expect. Reports describe what was measured, not predicted gains.
+- Session reports describe what was measured. Forecasts are kept apart from them on the Progress page, always as a range (A12).
 
 ### A4. Retrieval practice (testing effect)
 
@@ -160,6 +160,37 @@ This document records what the training design rests on. It covers two areas: th
 | H2 | Targeting weak skills improves overall Benchmark scores more than plain repeated play. | The **Benchmark** mode uses fixed rules, so its scores are comparable over time. Reports compare benchmarks; they do not credit training for the change. |
 | H3 | The fatigue heuristic separates a bad day from a real decline. | Flagged sessions are listed, so the user can judge. Deterioration requires at least 2 sessions. |
 | H4 | An 80% target success rate is a good default for weakness practice. | The target is a setting that the user can change. |
+| H5 | Counting effective practice days as 1 − e^(−answers/150) predicts progress better than counting answers. | "Where you should be" uses it. If heavy days regularly beat the prediction, the formula is wrong. |
+| H6 | Re-tests, pace targets and methods beat plain Normal games. | Checkpoint games against the forecast. Simulation cannot settle this. |
+
+### A12. Added in version 1.1: forecasting, goals, spacing within a day
+
+**How these were read.** Citations were checked on Crossref. The findings come from abstracts and published summaries, because the build environment cannot open publisher sites. Treat details as provisional.
+
+| Source | Finding | Evidence |
+|---|---|---|
+| Heathcote, Brown & Mewhort (2000), *The power law repealed: The case for an exponential law of practice*, Psychonomic Bulletin & Review 7(2), 185–207. [doi:10.3758/BF03212979](https://doi.org/10.3758/BF03212979) | Across 7,910 learning series from 475 people, individual curves fit an exponential better than a power function. Averaging over people is what makes curves look like power laws. | Re-analysis of 40 data sets; strong. |
+| Donner & Hardy (2015), *Piecewise power laws in individual learning curves*, Psychonomic Bulletin & Review 22(5), 1308–1319. [doi:10.3758/s13423-015-0811-x](https://doi.org/10.3758/s13423-015-0811-x) | 25,280 individual curves were best described as smooth or with 1 to 3 breaks: gradual gains within a strategy, then a jump when the strategy changes. | Large observational data set. |
+| Schutte et al. (2015), *A comparative analysis of massed vs. distributed practice on basic math fact fluency growth rates*, J. of School Psychology 53, 149–159. [doi:10.1016/j.jsp.2014.12.003](https://doi.org/10.1016/j.jsp.2014.12.003) | The same 4 minutes a day gave faster fluency growth when split into two or four sittings than in one. | Experimental (third graders, about 3 weeks). |
+| Rawson & Dunlosky (2022), *Successive relearning: An underexplored but potent technique for obtaining and maintaining knowledge*, Current Directions in Psychological Science 31(4), 362–368. [doi:10.1177/09637214221100484](https://doi.org/10.1177/09637214221100484) | Retrieving to a criterion, then again on several later days, gives durable learning. | Review; mostly verbal material. |
+| Jazbutis et al. (2023), *Distributed practice and time pressure interact to affect learning and retention of arithmetic facts*, J. of Numerical Cognition 9(2), 302–326. [doi:10.5964/jnc.7721](https://doi.org/10.5964/jnc.7721) | Adults learning new times tables answered faster after time-pressured practice **only when they practised daily or every other day**. Untimed practice helped related, unpractised facts. | Experimental (adults, arithmetic). |
+| McNeil et al. (2025), *What the science of learning teaches us about arithmetic fluency*, Psychological Science in the Public Interest 26(1), 10–57. [doi:10.1177/15291006241287726](https://doi.org/10.1177/15291006241287726) | Recommends teaching strategies explicitly, structured retrieval practice, and timed practice only once accuracy is there. | Review (children). |
+| Locke & Latham (2002), *Building a practically useful theory of goal setting and task motivation*, American Psychologist 57(9), 705–717. [doi:10.1037/0003-066X.57.9.705](https://doi.org/10.1037/0003-066X.57.9.705) | Specific, challenging goals improve performance more than "do your best". | Review of 35 years of studies. |
+| Payne et al. (2024), *Variations on a classwide math fact intervention: The role of set size and goal setting with explicit timing*, Preventing School Failure 69(2), 118–127. [doi:10.1080/1045988X.2024.2361870](https://doi.org/10.1080/1045988X.2024.2361870) | Adding goals to timed multiplication practice improved it further. | Experimental (third graders). |
+| Jansen et al. (2013), *The influence of experiencing success in math on math anxiety, perceived math competence, and math performance*, Learning and Individual Differences 24, 190–197. [doi:10.1016/j.lindif.2012.12.014](https://doi.org/10.1016/j.lindif.2012.12.014) | Higher preset success rates in Math Garden led to more practice and larger gains. | Experimental (207 children). |
+
+**Implications for the app:**
+
+- **The forecast is an exponential** fitted to one person, shown as a range.
+- **A flat stretch triggers a change of method,** not more of the same (Donner & Hardy).
+- **Practice is counted in days, with diminishing returns within a day.** After about 250 answers the app says the day is done.
+- **Pace pressure is on by default, but only in timed sessions, and only while accuracy holds** (Jazbutis, McNeil).
+- **Misses return within the session and on later days** (Rawson & Dunlosky).
+- **Weekly goals are specific and moderately hard:** about an even chance.
+
+**Typical Zetamac gains.** The only figures found were from interview-preparation sites and forum posts, for example 15 to 20 points in three to six weeks of daily practice. No controlled study turned up. They set the centre of the τ prior, with a wide spread because they are weak evidence.
+
+**From Ultra Tuition,** an AI tutoring app, three ideas mentioned in its public release notes: separate Learn and Practise modes, attempting before being helped, and help that arrives while the question stays open. The notes do not say how it adapts, so nothing else here is based on it.
 
 ---
 

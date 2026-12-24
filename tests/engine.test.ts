@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { NORMAL, seeded, standardQuestion } from "../src/core/generate";
+import { makeQuestion } from "../src/core/skills";
 import type { QuestionRecord, SessionRecord } from "../src/core/types";
 import { periodReport, sessionReport } from "../src/engine/insights";
-import { planSession } from "../src/engine/planner";
-import { buildProfile, DAY, detectFatigue, fitSpeed } from "../src/engine/profile";
+import { fitPace } from "../src/engine/pace";
+import { needsCalibration, planSession } from "../src/engine/planner";
+import { buildProfile, DAY, detectFatigue } from "../src/engine/profile";
 import { expectedScore, marginFor, srtScore, updateRating } from "../src/engine/rating";
 import { Sampler } from "../src/engine/sampler";
 import { baseline, type Player, simulate, withWeakness } from "./sim";
@@ -60,7 +62,26 @@ describe("profile and weakness detection", () => {
 		const p = buildProfile(qs, ss, T0 + 2 * DAY);
 		const judged = [...p.skills.values()].filter((s) => s.status !== "insufficient");
 		for (const s of judged) expect(s.n).toBeGreaterThanOrEqual(15);
-		expect(planSession(p).kind).toBe("calibration");
+		expect(needsCalibration(p)).toBe(true);
+	});
+
+	it("does not call a skill inaccurate on a sample that bad luck could explain", () => {
+		// 16 of 20 right is 80%, but the 95% interval reaches 92%.
+		const { ss, qs } = history(withWeakness(baseline, "add.carry1", { error: 0 }), 3, 120);
+		const keep = qs.filter((q) => q.skills[0] === "add.carry1").slice(0, 20);
+		expect(keep.length).toBeGreaterThanOrEqual(15);
+		const some = keep.map((q, i) => (i % 5 === 0 ? { ...q, firstTryCorrect: false, wrong: [1] } : q));
+		const s = buildProfile(some, ss).skills.get("add.carry1")!;
+		expect(s.accuracy).toBeLessThan(0.85);
+		expect(s.status).not.toBe("inaccurate");
+	});
+
+	it("does not read a change of problem mix as a change of speed", () => {
+		const { ss, qs } = history(baseline, 8);
+		// Two later sessions at the same ability, but only the hard end of × 12.
+		const hard = [9, 10].map((i) => simulate(baseline, { start: T0 + i * DAY, count: 60, seed: 500 + i, next: (k) => makeQuestion("mul", 12, 60 + (k % 40)) }));
+		const p = buildProfile([...qs, ...hard.flatMap((r) => r.questions)], [...ss, ...hard.map((r) => r.session)]);
+		expect(p.skills.get("mul.x12")!.trend).not.toBe("deteriorated");
 	});
 
 	it("finds a planted accuracy weakness and plans an untimed accuracy session for it", () => {
@@ -70,7 +91,7 @@ describe("profile and weakness detection", () => {
 		const s = p.skills.get("sub.borrow1")!;
 		expect(s.status).toBe("inaccurate");
 		expect(p.skills.get("add.nocarry")!.status).not.toBe("inaccurate");
-		const plan = planSession(p, { now: T0 + 13 * DAY });
+		const plan = planSession(p, { kind: "accuracy", now: T0 + 13 * DAY });
 		expect(plan.kind).toBe("accuracy");
 		expect(plan.durationSec).toBeNull();
 		expect(plan.components.filter((c) => c.role === "focus").map((c) => c.skill)).toContain("sub.borrow1");
@@ -87,7 +108,7 @@ describe("profile and weakness detection", () => {
 		expect(s.accuracy).toBeGreaterThan(0.85);
 		expect(s.speedRatio).toBeGreaterThan(1.25);
 		expect(s.status).toBe("slow");
-		const plan = planSession(p, { now: T0 + 15 * DAY });
+		const plan = planSession(p, { kind: "speed", now: T0 + 15 * DAY });
 		expect(plan.kind).toBe("speed");
 		expect(plan.components[0].skill).toBe("mul.ext");
 		expect(plan.speedObjectiveMs).toBeGreaterThan(0);
@@ -98,7 +119,7 @@ describe("profile and weakness detection", () => {
 		const { ss, qs } = history(player, 30);
 		const p = buildProfile(qs, ss, T0 + 31 * DAY);
 		expect(p.skills.get("mul.x7")!.status).toBe("slow");
-		const plan = planSession(p, { now: T0 + 31 * DAY });
+		const plan = planSession(p, { kind: "speed", now: T0 + 31 * DAY });
 		expect(plan.kind).toBe("speed");
 		expect(plan.components.filter((c) => c.role === "focus").map((c) => c.skill)).toContain("mul.x7");
 	});
@@ -148,11 +169,11 @@ describe("profile and weakness detection", () => {
 describe("fatigue", () => {
 	it("flags a session whose last third is much slower and less accurate", () => {
 		const { qs } = history(baseline, 6);
-		const speed = fitSpeed(qs);
+		const pace = fitPace(qs);
 		const tired = simulate(baseline, { start: T0, count: 90, fatigueAfter: 60, seed: 9 });
 		const fresh = simulate(baseline, { start: T0, count: 90, seed: 9 });
-		expect(detectFatigue(tired.questions, speed)).toBe(true);
-		expect(detectFatigue(fresh.questions, speed)).toBe(false);
+		expect(detectFatigue(tired.questions, pace)).toBe(true);
+		expect(detectFatigue(fresh.questions, pace)).toBe(false);
 	});
 });
 
@@ -161,7 +182,7 @@ describe("sampler", () => {
 		const player = withWeakness(baseline, "sub.borrow1", { error: 0.35 });
 		const { ss, qs } = history(player, 12);
 		const p = buildProfile(qs, ss);
-		const plan = planSession(p);
+		const plan = planSession(p, { kind: "accuracy" });
 		const sampler = new Sampler(plan, p, seeded(3));
 		const picked = Array.from({ length: 200 }, (_, i) => sampler.next(i % plan.estimatedQuestions));
 		const focusKeys = plan.components.filter((c) => c.role === "focus").map((c) => c.skill);

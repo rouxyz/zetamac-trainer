@@ -4,9 +4,11 @@
 
 import { Game } from "../core/game";
 import { NORMAL, seeded, standardSource } from "../core/generate";
+import { firstStep } from "../core/methods";
 import type { GameSettings, Mode, Question, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
 import { kvSet, saveSession } from "../data/db";
-import { detectFatigue, fitSpeed } from "../engine/profile";
+import { fitPace } from "../engine/pace";
+import { detectFatigue } from "../engine/profile";
 import { Sampler } from "../engine/sampler";
 import { APP_VERSION, challengeShift, invalidate, store } from "./store";
 
@@ -55,11 +57,14 @@ export function standardConfig(settings: GameSettings, label: string, mode: Mode
 	};
 }
 
-export function planConfig(plan: SessionPlan, mode: Mode): GameConfig {
-	if (plan.kind === "calibration") return { ...standardConfig(NORMAL, "Normal · 120 s"), plan };
+export function planConfig(plan: SessionPlan, mode: Mode = planMode(plan)): GameConfig {
+	if (isPlainGame(plan)) return { ...standardConfig(NORMAL, "Normal · 120 s"), plan };
+	const { paceFactor, ...rest } = plan;
 	const shift = challengeShift(store.settings.challenge);
 	const p: SessionPlan = {
-		...plan,
+		...rest,
+		// The challenge setting tightens or loosens the pace target too.
+		...(paceFactor !== undefined && store.settings.paceBar ? { paceFactor: paceFactor * (1 + shift) } : {}),
 		targetScore: { start: plan.targetScore.start + shift, end: plan.targetScore.end + shift },
 	};
 	return {
@@ -71,6 +76,18 @@ export function planConfig(plan: SessionPlan, mode: Mode): GameConfig {
 		plan: p,
 		negatives: p.components.some((c) => c.skill === "sub.negative"),
 	};
+}
+
+/** Calibration and checkpoint games are played under plain Normal rules, with no help. */
+function isPlainGame(plan: SessionPlan): boolean {
+	return plan.kind === "calibration" || plan.kind === "checkpoint";
+}
+
+/** How a plan is recorded in History. */
+export function planMode(plan: SessionPlan): Mode {
+	if (isPlainGame(plan)) return "standard";
+	if (plan.kind === "focus" || plan.kind === "speed" || plan.kind === "accuracy" || plan.kind === "mixed") return plan.kind;
+	return "adaptive";
 }
 
 export function isPlaying(): boolean {
@@ -96,8 +113,8 @@ export function startGame(config: GameConfig): void {
 	const rng = seeded((Math.random() * 2 ** 32) >>> 0);
 	let next: (i: number) => Question;
 	let sampler: Sampler | null = null;
-	if (config.plan && config.plan.kind !== "calibration" && store.profile) {
-		sampler = new Sampler(config.plan, store.profile, rng);
+	if (config.plan && !isPlainGame(config.plan) && store.profile) {
+		sampler = new Sampler(config.plan, store.profile, rng, store.coach?.pace ?? null);
 		next = (i) => sampler!.next(i);
 	} else {
 		const src = standardSource(config.settings ?? (store.settings.game as GameSettings), rng);
@@ -125,9 +142,25 @@ export function startGame(config: GameConfig): void {
 
 function renderQuestion(): void {
 	const c = current!;
-	$(".g-problem").textContent = c.game.question?.text ?? "";
+	const q = c.game.question;
+	$(".g-problem").textContent = q?.text ?? "";
+	$(".g-hint").textContent = q?.hint && store.settings.methodHints ? `Try ${q.hint}` : "";
 	// The question is on screen at the next paint; timing starts there.
-	requestAnimationFrame(() => current?.game.markVisible());
+	requestAnimationFrame(() => {
+		current?.game.markVisible();
+		startPaceBar(q?.targetMs);
+	});
+}
+
+let paceAnim: Animation | null = null;
+/** Drain the bar over the target time. It is information, not a deadline: nothing happens when it empties. */
+function startPaceBar(ms: number | undefined): void {
+	paceAnim?.cancel();
+	paceAnim = null;
+	const bar = $(".g-pace");
+	bar.hidden = ms === undefined;
+	if (ms === undefined) return;
+	paceAnim = (bar.firstElementChild as HTMLElement).animate([{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }], { duration: ms, fill: "forwards" });
 }
 
 let lastStatus = "";
@@ -165,13 +198,15 @@ function onInput(): void {
 		if (c.sampler && c.game.records.length > before) c.sampler.observe(r);
 		input.value = "";
 		input.classList.remove("wrong");
-		$(".g-hint").textContent = "";
 		if (c.game.state === "over") return end();
 		renderQuestion();
 		renderStatus();
 	} else if (res.kind === "wrong") {
 		if (store.settings.highlightWrong) input.classList.add("wrong");
-		if (res.reveal) $(".g-hint").textContent = `Answer: ${c.game.question?.answer}`;
+		const q = c.game.question;
+		const step = c.sampler && store.settings.methodHints && q ? firstStep(q.op, q.a, q.b) : null;
+		if (res.reveal) $(".g-hint").textContent = `Answer: ${q?.answer}`;
+		else if (step) $(".g-hint").textContent = `Try ${step}`;
 	} else if (res.kind === "pending") {
 		input.classList.remove("wrong");
 	}
@@ -189,6 +224,7 @@ function pause(): void {
 	const c = current;
 	if (!c || c.game.state !== "running") return;
 	c.game.pause();
+	paceAnim?.pause();
 	cancelAnimationFrame(c.raf);
 	$(".g-paused").hidden = false;
 	// Keep what has been answered so far, in case iOS discards the page.
@@ -200,6 +236,7 @@ function resume(): void {
 	if (!c || c.game.state !== "paused") return;
 	$(".g-paused").hidden = true;
 	c.game.resume();
+	paceAnim?.play();
 	$<HTMLInputElement>(".g-input").focus({ preventScroll: true });
 	loop();
 }
@@ -210,7 +247,7 @@ function draft(game: Game, config: GameConfig): { session: SessionRecord; record
 
 function buildSession(game: Game, config: GameConfig, interrupted: boolean): SessionRecord {
 	const records = game.records;
-	const speed = store.profile && store.profile.speed.n >= 20 ? store.profile.speed : fitSpeed(records);
+	const pace = store.coach && store.coach.pace.n >= 60 ? store.coach.pace : fitPace(records);
 	const attempted = records.length;
 	return {
 		id: game.opts.sessionId,
@@ -224,7 +261,7 @@ function buildSession(game: Game, config: GameConfig, interrupted: boolean): Ses
 		withErrors: records.filter((r) => r.wrong.length > 0).length,
 		wrongEntries: records.reduce((a, r) => a + r.wrong.length, 0),
 		interrupted: interrupted || game.interrupted,
-		fatigue: detectFatigue(records, speed),
+		fatigue: detectFatigue(records, pace),
 		settings: config.settings,
 		plan: config.plan,
 		label: config.label,
@@ -276,6 +313,7 @@ function teardown(): void {
 	const c = current;
 	if (c) cancelAnimationFrame(c.raf);
 	current = null;
+	startPaceBar(undefined);
 	const input = $<HTMLInputElement>(".g-input");
 	input.blur();
 	$("#game").hidden = true;

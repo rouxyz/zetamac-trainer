@@ -217,7 +217,7 @@ function modeList(): HTMLElement {
 		item("Benchmark", "Fixed rules: Normal ranges, 120 s. Comparable over time.", () =>
 			startGame(standardConfig(BENCHMARK_SETTINGS, "Benchmark · Normal 120 s", "benchmark")),
 		),
-		item("Adaptive", "A session built from your history, with reasons.", () => {
+		item("Coach", "The next session your history calls for, with reasons.", () => {
 			location.hash = "#/train";
 		}),
 		item("Speed", "Fast recall of problems you already get right (90 s).", () =>

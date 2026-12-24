@@ -2,11 +2,11 @@
 // data-grounded session report once the session has been saved.
 
 import { fmtPct, fmtSec, median } from "../core/stats";
-import { sessionReport } from "../engine/insights";
-import { planSession } from "../engine/planner";
+import { coachInsights, sessionReport } from "../engine/insights";
 import { h, mount } from "./dom";
 import { type Finished, planConfig, startGame } from "./play";
-import { data, recentPlans, store } from "./store";
+import { data, nextPlan, store } from "./store";
+import { dayNote } from "./views/home";
 import { questionTable } from "./views/common";
 
 export function showResults(f: Finished, onClose: () => void): void {
@@ -24,7 +24,8 @@ export function showResults(f: Finished, onClose: () => void): void {
 	const again = h(
 		"button",
 		{ class: "btn primary big", type: "button", onclick: () => startGame(f.config) },
-		"Play again",
+		// A coach session is built from what was due at the time; repeating it would re-drill the same problems.
+		session.mode === "adaptive" ? "Repeat this session" : "Play again",
 	);
 
 	mount(
@@ -84,7 +85,8 @@ export function showResults(f: Finished, onClose: () => void): void {
 		const prevSessions = d.sessions.filter((s) => s.id !== session.id && s.endedAt <= session.endedAt);
 		const prevQuestions = d.questions.filter((q) => q.sessionId !== session.id && q.shownAt < session.startedAt);
 		const rep = sessionReport(session, records, prevSessions, prevQuestions, d.profile);
-		const next = planSession(d.profile, { recentPlans: recentPlans(d.sessions) });
+		const lines = [...coachInsights(d.coach, session, records, d.questions, d.sessions), ...rep.insights];
+		const next = nextPlan(d);
 		store.plan = next;
 		mount(
 			report,
@@ -92,13 +94,14 @@ export function showResults(f: Finished, onClose: () => void): void {
 			h(
 				"ul",
 				{ class: "insights" },
-				rep.insights.map((i) => h("li", { class: i.tone }, i.text)),
+				lines.map((i) => h("li", { class: i.tone }, i.text)),
 			),
 			h("h2", null, "Suggested next"),
 			h(
 				"div",
 				{ class: "card" },
 				h("h3", null, next.title),
+				dayNote(d.coach),
 				h("p", { class: "muted small" }, next.reasons[0] ?? ""),
 				h(
 					"div",
@@ -108,7 +111,7 @@ export function showResults(f: Finished, onClose: () => void): void {
 						{
 							class: "btn small primary",
 							type: "button",
-							onclick: () => startGame(planConfig(next, next.kind === "calibration" ? "standard" : "adaptive")),
+							onclick: () => startGame(planConfig(next)),
 						},
 						"Start",
 					),

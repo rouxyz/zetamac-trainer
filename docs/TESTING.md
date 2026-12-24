@@ -4,7 +4,7 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
-**Unit tests: `tests/`, Vitest, 43 tests.**
+**Unit tests: `tests/`, Vitest, 75 tests.**
 
 | File | Covers |
 |---|---|
@@ -13,12 +13,18 @@
 | | **Classification.** Carry and borrow counting, tags, and problem-size ordering. |
 | | **Game engine.** Scoring and auto-advance; wrong-entry recording without double counting; the sign wait; a countdown that ends exactly at zero; pause excluded from both the timer and response times; unreliable flags; unsolved questions at time-up; duplicate submissions ignored. |
 | `engine.test.ts` | **Rating maths.** Monotone, odd and bounded functions with a working inverse; ratings that settle. |
-| | **Weakness detection**, using a simulated player with planted weaknesses: an accuracy weakness leads to an untimed accuracy plan; a slow category leads to a speed plan on that category; a single slow times table leads to a plan targeting that table. |
+| | **Weakness detection**, using a simulated player with planted weaknesses: an accuracy weakness leads to an untimed accuracy plan; a slow category leads to a speed plan on that category; a single slow times table leads to a plan targeting that table; a small unlucky sample is not called inaccurate, and a harder problem mix is not called a decline. |
 | | **Calibration** is used when data is insufficient, and skills are never judged below 15 answers. |
 | | **Trends and reviews.** One bad session is not deterioration but two are; fatigue-flagged sessions count as a dip; spaced-review intervals expand and stay capped. |
 | | **Profile.** Deterministic, and independent of input order. |
 | | **Fatigue** detection, and **sampler** focus share and in-session adaptation. |
 | | **Reports.** No improvement claimed from tiny samples; a real speed-up is reported; weekly reports work. |
+| `coach.test.ts` | **Problem types** cover a Normal game exactly once with the right shares. **Methods:** the first step always works out to the right answer. |
+| | **Pace model** finds what costs this user time; the projected score is right even from sessions that were nothing like a Normal game. |
+| | **Trajectory.** Forecast direction and widening, ahead and behind, a weekly goal that cannot move mid-week, and sparse or massed history. |
+| | **Problem book** scheduling. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work. |
+| | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
+| `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected; skill tags are recomputed. |
 
@@ -30,7 +36,10 @@
 - **offline:** the service worker takes control, then a reload and a full game while offline;
 - the adaptive flow: calibration, the override to an untimed accuracy session, and the report;
 - export → reset → import (replace) restoring the data;
-- every tab rendering without errors.
+- every tab rendering without errors;
+- the Progress page, and the forecast moving with the planned days per week;
+- a coach session: pace bar, first step after a miss, the miss coming back, and the report;
+- standard games showing none of that help.
 
 **Not covered by automation:** real WebKit and iOS behaviour. That means the system keyboard, Home Screen install, iOS storage policy and suspension. Use the checklist below.
 
@@ -48,6 +57,10 @@ Record the date, iOS version and result for each item.
 - [ ] Tapping the empty area of the game screen keeps or brings back the keyboard.
 - [ ] The page never scrolls or bounces during play.
 - [ ] With "With negatives": the ± key toggles the sign and the keyboard stays open.
+
+**Coach sessions:**
+- [ ] The pace bar drains smoothly under the answer box and does not push the layout around.
+- [ ] After a miss, the "Try …" line is readable above the keypad.
 
 **Interruptions:**
 - [ ] Mid-game, switch apps for 10 s and return: the game shows Paused, the timer did not run, and a tap resumes with the keyboard.

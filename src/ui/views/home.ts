@@ -1,13 +1,15 @@
-// Home: one-tap quick start, latest and best score, today's recommendation,
-// and a short progress summary.
+// Home: one-tap quick start, the coach's next session, where you stand against
+// where you should be, and a short score summary.
 
 import { median } from "../../core/stats";
 import type { SessionRecord } from "../../core/types";
-import { planSession } from "../../engine/planner";
+import type { Coach } from "../../engine/coach";
+import { trajectoryChart } from "../charts";
 import { h, mount } from "../dom";
 import { planConfig, standardConfig, startGame } from "../play";
-import { data, recentPlans, store } from "../store";
+import { data, nextPlan, store } from "../store";
 import { settingsLabel } from "./common";
+import { compareRow, TRACK_TEXT, weekLine } from "./progress";
 
 const DAY = 86_400_000;
 
@@ -61,16 +63,18 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 		h("h1", null, h("span", null, "ℤ"), "etadrill"),
 		quick,
 		h("p", { class: "muted small", style: "margin-top:8px;text-align:center" }, label),
-		h("h2", null, "Recommended"),
+		h("h2", null, "Next session"),
 		rec,
 		summary,
 	);
 
 	const d = await data();
-	const plan = planSession(d.profile, { recentPlans: recentPlans(d.sessions) });
+	const plan = nextPlan(d);
 	store.plan = plan;
+	const t = d.coach.trajectory;
 	mount(
 		rec,
+		dayNote(d.coach),
 		h("h3", null, plan.title),
 		h("p", { class: "muted small" }, plan.reasons[0] ?? ""),
 		h(
@@ -81,7 +85,7 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 				{
 					class: "btn small primary",
 					type: "button",
-					onclick: () => startGame(planConfig(plan, plan.kind === "calibration" ? "standard" : "adaptive")),
+					onclick: () => startGame(planConfig(plan)),
 				},
 				"Start",
 			),
@@ -98,6 +102,15 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 	const week = d.sessions.filter((s) => s.endedAt >= weekAgo);
 	mount(
 		summary,
+		t
+			? [
+					h("div", { class: "spread" }, h("h2", null, "Your progress"), h("a", { class: "link small", href: "#/progress" }, "See all")),
+					h("h3", null, TRACK_TEXT[t.track]),
+					compareRow(t),
+					trajectoryChart(t, d.sessions, { now: Date.now(), daysPerWeek: store.settings.daysPerWeek, height: 170, compact: true }),
+					t.week ? h("div", { class: "list", style: "margin-top:10px" }, weekLine(t.week)) : null,
+				]
+			: null,
 		h("h2", null, label),
 		h(
 			"div",
@@ -115,6 +128,13 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 				: "No games yet. Tap Start for a standard two-minute game.",
 		),
 	);
+}
+
+/** Today's practice against a full day. */
+export function dayNote(c: Coach): HTMLElement | null {
+	const { answers, dose, done } = c.today;
+	if (answers === 0) return null;
+	return h("p", { class: "small muted" }, done ? `You have done a full day (${answers} answers). More today adds little; tomorrow counts in full.` : `${answers} of about ${dose} answers today.`);
 }
 
 function tile(v: string, k: string): HTMLElement {

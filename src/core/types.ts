@@ -13,6 +13,10 @@ export interface Question {
 	skills: string[];
 	/** Heuristic difficulty, on the same scale as skill ratings. */
 	difficulty: number;
+	/** Pace to beat for this problem, ms (training sessions with the pace bar only). */
+	targetMs?: number;
+	/** Worked first step shown from the start (method sessions only). */
+	hint?: string;
 }
 
 export type Mode = "standard" | "adaptive" | "focus" | "speed" | "accuracy" | "mixed" | "benchmark";
@@ -63,6 +67,8 @@ export interface QuestionRecord {
 	shownAt: number;
 	mode: Mode;
 	adaptive: boolean;
+	/** Pace target that was shown, ms (absent when there was none). */
+	targetMs?: number;
 }
 
 export interface SessionRecord {
@@ -90,12 +96,12 @@ export interface SessionRecord {
 	appVersion: string;
 }
 
-export type SessionKind = "calibration" | "weakness" | "speed" | "accuracy" | "retention" | "focus" | "mixed";
+export type SessionKind = "calibration" | "checkpoint" | "builder" | "method" | "weakness" | "speed" | "accuracy" | "retention" | "focus" | "mixed";
 
 export interface PlanComponent {
 	skill: string;
 	weight: number;
-	role: "focus" | "near" | "review" | "mixed";
+	role: "focus" | "near" | "review" | "mixed" | "repair" | "probe";
 }
 
 export interface SessionPlan {
@@ -118,4 +124,12 @@ export interface SessionPlan {
 	/** Start blocked (focus skills only) for the first fraction of the session. */
 	blockedFraction: number;
 	createdAt: number;
+	/** Earlier misses to bring back in this session. */
+	repair?: { op: Op; a: number; b: number }[];
+	/** Re-ask anything missed or slow a few questions later. */
+	retest?: boolean;
+	/** Show a pace target per question, starting at this multiple of the user's typical time. */
+	paceFactor?: number;
+	/** Show the first step of the method up front for this many focus questions. */
+	workedExamples?: number;
 }

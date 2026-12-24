@@ -1,5 +1,6 @@
-// Turns a skill profile into an explained training session (ADAPTIVE_ENGINE.md §4).
-// Every reason quotes the statistic that triggered it.
+// Sessions the user asks for by name (speed, accuracy, retention, mixed, focus),
+// plus the calibration game and shared plan helpers. What the app recommends on its
+// own is decided in coach.ts (ADAPTIVE_ENGINE.md §6).
 
 import { NORMAL } from "../core/generate";
 import { allSkills, OP_LABEL, skillLabel } from "../core/skills";
@@ -10,12 +11,10 @@ import { type Profile, type SkillProfile, STATUS_LABEL } from "./profile";
 export const CALIBRATION_MIN_OBS = 120;
 
 export interface PlanOptions {
-	/** Force a session kind (user override). */
-	kind?: SessionKind;
-	/** Focus mode: a skill key or "op.add" etc. */
+	/** The kind of session the user chose. */
+	kind?: "speed" | "accuracy" | "retention" | "mixed";
+	/** Focus mode: a skill key or "op.add" etc. Wins over kind. */
 	focus?: string;
-	/** Recent adaptive plans, newest first, to avoid repeating the same focus forever. */
-	recentPlans?: SessionPlan[];
 	now?: number;
 }
 
@@ -66,12 +65,12 @@ function specific(s: SkillProfile, measured: SkillProfile[], kind: "slow" | "err
 const slowPriority = (s: SkillProfile) => evidence(Math.log(s.speedRatio), s);
 const errorPriority = (s: SkillProfile) => evidence(1 - s.accuracy, s);
 
-function estimate(p: Profile, durationSec: number): number {
+export function estimate(p: Profile, durationSec: number): number {
 	const per = (Number.isFinite(p.overallMedianMs) ? p.overallMedianMs : 2500) + 500;
 	return Math.max(10, Math.round((durationSec * 1000) / per));
 }
 
-function normalise(cs: PlanComponent[]): PlanComponent[] {
+export function normaliseWeights(cs: PlanComponent[]): PlanComponent[] {
 	const total = cs.reduce((a, c) => a + c.weight, 0);
 	return total > 0 ? cs.map((c) => ({ ...c, weight: c.weight / total })) : cs;
 }
@@ -111,44 +110,22 @@ function supportComponents(
 	return { cs, reviewCount: due.length, near, review };
 }
 
-export function planSession(p: Profile, opts: PlanOptions = {}): SessionPlan {
+export function planSession(p: Profile, opts: PlanOptions): SessionPlan {
 	const now = opts.now ?? Date.now();
 	if (opts.focus) return focusPlan(p, opts.focus, now);
-	if (opts.kind === "speed") return speedPlan(p, now, true);
-	if (opts.kind === "accuracy") return accuracyPlan(p, now, true);
-	if (opts.kind === "mixed") return mixedPlan(p, now);
-
-	const measured = [...p.skills.values()].filter((s) => s.status !== "insufficient");
-	const primaryMeasured = measured.filter((s) => s.primary).length;
-	if (p.totalObs < CALIBRATION_MIN_OBS || primaryMeasured < 4) return calibrationPlan(p, now);
-
-	const inaccurate = measured.filter((s) => s.status === "inaccurate" && specific(s, measured, "error")).sort((a, b) => errorPriority(b) - errorPriority(a));
-	const deteriorated = measured.filter((s) => s.trend === "deteriorated");
-	const slow = measured.filter((s) => s.status === "slow" && specific(s, measured, "slow")).sort((a, b) => slowPriority(b) - slowPriority(a));
-	const developing = measured
-		.filter((s) => s.status === "developing")
-		.sort((a, b) => a.accuracy - b.accuracy || b.speedRatio - a.speedRatio);
-
-	// Variety guard: if the last two adaptive sessions had the same kind and first
-	// focus skill, consolidate with a retention session instead of a third repeat.
-	const recent = opts.recentPlans ?? [];
-	const repeated =
-		recent.length >= 2 &&
-		recent[0].kind === recent[1].kind &&
-		recent[0].kind !== "retention" &&
-		recent[0].components[0]?.skill === recent[1].components[0]?.skill;
-
-	if (!opts.kind && repeated) return retentionPlan(p, now, "repeat");
-	if (opts.kind === "retention") return retentionPlan(p, now, "user");
-	if (opts.kind === "weakness") return weaknessPlan(p, now, [...deteriorated, ...developing, ...slow, ...inaccurate]);
-	if (inaccurate.length) return accuracyPlan(p, now, false);
-	if (deteriorated.length) return weaknessPlan(p, now, deteriorated);
-	if (slow.length) return speedPlan(p, now, false);
-	if (developing.length) return weaknessPlan(p, now, developing);
-	return retentionPlan(p, now, "strong");
+	if (opts.kind === "speed") return speedPlan(p, now);
+	if (opts.kind === "accuracy") return accuracyPlan(p, now);
+	if (opts.kind === "retention") return retentionPlan(p, now);
+	return mixedPlan(p, now);
 }
 
-function base(kind: SessionKind, title: string, now: number): SessionPlan {
+/** Too little history to judge anything: play a Normal game first. */
+export function needsCalibration(p: Profile): boolean {
+	const measured = [...p.skills.values()].filter((s) => s.primary && s.status !== "insufficient").length;
+	return p.totalObs < CALIBRATION_MIN_OBS || measured < 4;
+}
+
+export function basePlan(kind: SessionKind, title: string, now: number): SessionPlan {
 	return {
 		kind,
 		title,
@@ -168,8 +145,8 @@ function base(kind: SessionKind, title: string, now: number): SessionPlan {
 	};
 }
 
-function calibrationPlan(p: Profile, now: number): SessionPlan {
-	const plan = base("calibration", "Calibration game", now);
+export function calibrationPlan(p: Profile, now: number): SessionPlan {
+	const plan = basePlan("calibration", "Calibration game", now);
 	const primaries = [...p.skills.values()].filter((s) => s.primary && s.status !== "insufficient").length;
 	plan.reasons.push(
 		`Only ${p.totalObs} answers are recorded so far, and ${primaries} of the 13 main skill categories have the ${15}+ answers needed before the engine will judge them.`,
@@ -182,35 +159,8 @@ function calibrationPlan(p: Profile, now: number): SessionPlan {
 	return plan;
 }
 
-function weaknessPlan(p: Profile, now: number, candidates: SkillProfile[]): SessionPlan {
-	const plan = base("weakness", "Weakness correction", now);
-	const focus = pickDistinct(
-		candidates.length ? candidates : [...p.skills.values()].sort((a, b) => a.rating - b.rating),
-		2,
-	);
-	for (const s of focus) {
-		plan.evidence.push(evidenceFor(s));
-		if (s.trend === "deteriorated") plan.reasons.push(`${s.label} has deteriorated: ${s.trendNote}`);
-		else plan.reasons.push(`${s.label} is still developing: ${pctOf(s)}, ${timeOf(s)}.`);
-	}
-	const sup = supportComponents(p, focus, now, { near: 0.15, review: 0.15, mixed: 0.15 });
-	plan.components = normalise([...spread(focus.map((s) => s.key), 0.55, "focus"), ...sup.cs]);
-	plan.includesReview = sup.review.length > 0;
-	plan.targetScore = { start: 0.62, end: 0.45 };
-	plan.estimatedQuestions = estimate(p, 120);
-	plan.speedObjectiveMs = focus[0] && Number.isFinite(focus[0].medianMs) ? Math.round(focus[0].medianMs * 0.9) : null;
-	plan.reasons.push(
-		"Starts at a comfortable level and gets harder as the session goes on, aiming for about 80% success on the focus skills (RESEARCH.md A8).",
-		`About 55% of questions target ${focus.map((s) => s.label).join(" and ")}; the rest mix near-mastery, review and normal questions so practice stays balanced.`,
-	);
-	plan.goal = `Raise first-try accuracy on the focus skills to ≥ 90%${
-		plan.speedObjectiveMs ? ` with a median under ${fmtSec(plan.speedObjectiveMs)}` : ""
-	}.`;
-	return plan;
-}
-
-function speedPlan(p: Profile, now: number, userChosen: boolean): SessionPlan {
-	const plan = base("speed", "Speed development", now);
+function speedPlan(p: Profile, now: number): SessionPlan {
+	const plan = basePlan("speed", "Speed development", now);
 	const measured = [...p.skills.values()].filter((s) => s.status !== "insufficient");
 	let focus = pickDistinct(
 		measured.filter((s) => s.status === "slow" && specific(s, measured, "slow")).sort((a, b) => slowPriority(b) - slowPriority(a)),
@@ -234,12 +184,12 @@ function speedPlan(p: Profile, now: number, userChosen: boolean): SessionPlan {
 			"Accurate-but-slow usually means the answer is still being worked out rather than recalled. Short, fast practice on items you already get right aims to make recall automatic (RESEARCH.md A1).",
 		);
 		const sup = supportComponents(p, focus, now, { near: 0, review: 0.2, mixed: 0.15 });
-		plan.components = normalise([...spread(focus.map((s) => s.key), 0.65, "focus"), ...sup.cs]);
+		plan.components = normaliseWeights([...spread(focus.map((s) => s.key), 0.65, "focus"), ...sup.cs]);
 		plan.includesReview = sup.review.length > 0;
 		const m = focus[0].medianMs;
 		plan.speedObjectiveMs = Number.isFinite(m) ? Math.round(m * 0.85) : null;
 	}
-	if (userChosen) plan.reasons.unshift("You chose a speed session.");
+	plan.reasons.unshift("You chose a speed session.");
 	plan.durationSec = 90;
 	plan.targetScore = { start: 0.72, end: 0.68 };
 	plan.accuracyObjective = 0.95;
@@ -250,8 +200,8 @@ function speedPlan(p: Profile, now: number, userChosen: boolean): SessionPlan {
 	return plan;
 }
 
-function accuracyPlan(p: Profile, now: number, userChosen: boolean): SessionPlan {
-	const plan = base("accuracy", "Accuracy development", now);
+function accuracyPlan(p: Profile, now: number): SessionPlan {
+	const plan = basePlan("accuracy", "Accuracy development", now);
 	const measured = [...p.skills.values()].filter((s) => s.status !== "insufficient");
 	const byAcc = [...measured].sort((a, b) => errorPriority(b) - errorPriority(a));
 	const inaccurate = byAcc.filter((s) => s.status === "inaccurate" && specific(s, measured, "error"));
@@ -265,7 +215,7 @@ function accuracyPlan(p: Profile, now: number, userChosen: boolean): SessionPlan
 				: `${s.label} has your lowest accuracy (${fmtPct(s.accuracy)}).`,
 		);
 	}
-	if (userChosen) plan.reasons.unshift("You chose an accuracy session.");
+	plan.reasons.unshift("You chose an accuracy session.");
 	plan.reasons.push(
 		"There is no countdown: errors this frequent mean timed practice would mostly rehearse mistakes. It starts with a block of the focus skill, then mixes (RESEARCH.md A6–A7).",
 	);
@@ -273,7 +223,7 @@ function accuracyPlan(p: Profile, now: number, userChosen: boolean): SessionPlan
 		plan.components = [{ skill: "mixed", weight: 1, role: "mixed" }];
 	} else {
 		const sup = supportComponents(p, focus, now, { near: 0.1, review: 0.1, mixed: 0.1 });
-		plan.components = normalise([...spread(focus.map((s) => s.key), 0.7, "focus"), ...sup.cs]);
+		plan.components = normaliseWeights([...spread(focus.map((s) => s.key), 0.7, "focus"), ...sup.cs]);
 		plan.includesReview = sup.review.length > 0;
 	}
 	plan.durationSec = null;
@@ -286,22 +236,17 @@ function accuracyPlan(p: Profile, now: number, userChosen: boolean): SessionPlan
 	return plan;
 }
 
-function retentionPlan(p: Profile, now: number, why: "strong" | "repeat" | "user"): SessionPlan {
-	const plan = base("retention", "Mixed retention", now);
+function retentionPlan(p: Profile, now: number): SessionPlan {
+	const plan = basePlan("retention", "Mixed retention", now);
 	const measured = [...p.skills.values()].filter((s) => s.status !== "insufficient");
 	const weakest = pickDistinct(
 		measured.filter((s) => s.primary).sort((a, b) => a.accuracy - b.accuracy || b.speedRatio - a.speedRatio),
 		2,
 	);
 	const sup = supportComponents(p, weakest, now, { near: 0.15, review: 0.4, mixed: 0.2 });
-	plan.components = normalise([...spread(weakest.map((s) => s.key), 0.25, "focus"), ...sup.cs]);
+	plan.components = normaliseWeights([...spread(weakest.map((s) => s.key), 0.25, "focus"), ...sup.cs]);
 	plan.includesReview = sup.review.length > 0;
-	if (why === "strong") plan.reasons.push("No measured skill is below the accuracy or speed thresholds.");
-	if (why === "repeat")
-		plan.reasons.push(
-			"Your last two adaptive sessions had the same focus; a mixed session checks whether those gains hold when problems are interleaved (RESEARCH.md A6).",
-		);
-	if (why === "user") plan.reasons.push("You chose a retention session.");
+	plan.reasons.push("You chose a retention session.");
 	if (sup.reviewCount)
 		plan.reasons.push(
 			`${sup.reviewCount} mastered skill${sup.reviewCount > 1 ? "s are" : " is"} due for spaced review: ${sup.review
@@ -317,7 +262,7 @@ function retentionPlan(p: Profile, now: number, why: "strong" | "repeat" | "user
 }
 
 function focusPlan(p: Profile, focus: string, now: number): SessionPlan {
-	const plan = base("focus", "Focus practice", now);
+	const plan = basePlan("focus", "Focus practice", now);
 	let keys: string[];
 	if (focus.startsWith("op.")) {
 		const op = focus.slice(3) as Op;
@@ -329,7 +274,7 @@ function focusPlan(p: Profile, focus: string, now: number): SessionPlan {
 		keys = [focus];
 		plan.title = `Focus: ${skillLabel(focus)}`;
 	}
-	plan.components = normalise(spread(keys, 1, "focus"));
+	plan.components = normaliseWeights(spread(keys, 1, "focus"));
 	for (const k of keys) {
 		const s = p.skills.get(k);
 		if (s && s.status !== "insufficient") plan.evidence.push(evidenceFor(s));
@@ -342,11 +287,11 @@ function focusPlan(p: Profile, focus: string, now: number): SessionPlan {
 }
 
 function mixedPlan(p: Profile, now: number): SessionPlan {
-	const plan = base("mixed", "Mixed practice", now);
+	const plan = basePlan("mixed", "Mixed practice", now);
 	const keys = allSkills()
 		.filter((s) => s.primary)
 		.map((s) => s.key);
-	plan.components = normalise([...spread(keys, 0.8, "mixed"), { skill: "mixed", weight: 0.2, role: "mixed" }]);
+	plan.components = normaliseWeights([...spread(keys, 0.8, "mixed"), { skill: "mixed", weight: 0.2, role: "mixed" }]);
 	plan.reasons.push(
 		"All operations and structures, interleaved, with difficulty widening during the session (easier to harder).",
 	);

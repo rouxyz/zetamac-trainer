@@ -2,10 +2,14 @@
 // answers, and "improved"/"slower" claims require a minimum sample and a change
 // larger than a noise threshold; otherwise the report says the data is inconclusive.
 
+import { bucket, bucketOf, isBucket } from "../core/buckets";
 import { OP_LABEL, skillLabel } from "../core/skills";
 import { fmtPct, fmtSec, median } from "../core/stats";
 import type { Op, QuestionRecord, SessionRecord } from "../core/types";
+import type { Coach } from "./coach";
+import { problemKey } from "./deck";
 import { buildProfile, type Profile, STATUS_LABEL } from "./profile";
+import { formNow, untimedSessions } from "./trajectory";
 
 export interface Insight {
 	tone: "up" | "down" | "flat" | "info";
@@ -31,6 +35,10 @@ export function statsOf(rs: readonly QuestionRecord[]): Stats {
 		timed: times.length,
 	};
 }
+
+/** Does this answer belong to a plan component (a problem type or a skill tag)? */
+const trains = (r: QuestionRecord, key: string) => (isBucket(key) ? bucketOf(r.op, r.a, r.b) === key : r.skills.includes(key));
+const labelFor = (key: string) => bucket(key)?.label ?? skillLabel(key);
 
 /** Two-proportion z test at ~95%: is the accuracy change bigger than noise? */
 function accChange(a: Stats, b: Stats): "up" | "down" | "flat" | "unknown" {
@@ -131,16 +139,16 @@ export function sessionReport(
 	// Targeted categories from the plan.
 	if (session.plan) {
 		for (const c of session.plan.components.filter((c) => c.role === "focus")) {
-			const now = statsOf(records.filter((r) => r.skills.includes(c.skill)));
-			const before = statsOf(prevQuestions.filter((q) => q.skills.includes(c.skill)).slice(-60));
-			const lines = describe(`Focus — ${skillLabel(c.skill)}`, before, now, "your previous 60 answers");
+			const now = statsOf(records.filter((r) => trains(r, c.skill)));
+			const before = statsOf(prevQuestions.filter((q) => trains(q, c.skill)).slice(-60));
+			const lines = describe(`Focus — ${labelFor(c.skill)}`, before, now, "your previous 60 answers");
 			insights.push(
 				...(lines.length
 					? lines
 					: [
 							{
 								tone: "info" as const,
-								text: `Focus — ${skillLabel(c.skill)}: ${now.n} answers this session; too few to compare reliably.`,
+								text: `Focus — ${labelFor(c.skill)}: ${now.n} answers this session; too few to compare reliably.`,
 							},
 						]),
 			);
@@ -198,6 +206,35 @@ export function sessionReport(
 			? `${session.score} correct · ${fmtPct(st.acc)} first try`
 			: `Score ${session.score} · ${fmtPct(st.acc)} first try · median ${fmtSec(st.med)}`;
 	return { headline, insights, stats: st, comparable: comparable.length };
+}
+
+/** What this session did to the forecast, the pace target and the problem book. */
+export function coachInsights(c: Coach, session: SessionRecord, records: readonly QuestionRecord[], all: readonly QuestionRecord[], sessions: readonly SessionRecord[]): Insight[] {
+	const out: Insight[] = [];
+	const t = c.trajectory;
+	if (t) {
+		const before = formNow(c.pace, all.filter((q) => q.sessionId !== session.id && q.shownAt < session.startedAt), untimedSessions(sessions));
+		const now = Math.round(t.form.mid);
+		const was = before ? Math.round(before.mid) : now;
+		const week = t.week ? ` This week's goal is ${t.week.target}${t.week.met ? ", reached" : ""}.` : "";
+		out.push({ tone: now > was ? "up" : now < was ? "down" : "flat", text: `Projected Normal score ${now}${now === was ? ", unchanged" : `, from ${was}`}.${week}` });
+	}
+	const paced = records.filter((r) => r.targetMs !== undefined && r.solved);
+	if (paced.length >= MIN_N) {
+		const beat = paced.filter((r) => r.firstTryCorrect && r.rtMs !== null && r.rtMs <= r.targetMs!).length;
+		out.push({ tone: "info", text: `Beat the pace on ${beat} of ${paced.length}. It tightens when you beat it and eases when you don't.` });
+	}
+	if (session.plan?.retest) {
+		const missed = new Map<string, boolean>();
+		for (const r of records) {
+			const k = problemKey(r);
+			if (missed.has(k)) missed.set(k, r.firstTryCorrect);
+			else if (!r.firstTryCorrect) missed.set(k, false);
+		}
+		const fixed = [...missed.values()].filter(Boolean).length;
+		if (missed.size) out.push({ tone: "info", text: `${missed.size} missed, ${fixed} put right later in the session. All of them come back on another day.` });
+	}
+	return out;
 }
 
 export function slowestCategories(

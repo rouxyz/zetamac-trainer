@@ -5,7 +5,8 @@
 import { NORMAL } from "../core/generate";
 import type { GameSettings, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
 import { allQuestions, allSessions, kvGet, kvSet } from "../data/db";
-import { buildProfile, type Profile } from "../engine/profile";
+import { buildCoach, type Coach, recommend } from "../engine/coach";
+import { buildProfile, detectFatigue, type Profile } from "../engine/profile";
 
 export type Theme = "dark" | "light" | "system";
 export type Challenge = "gentle" | "standard" | "hard";
@@ -18,6 +19,12 @@ export interface AppSettings {
 	revealAfter: number;
 	highlightWrong: boolean;
 	challenge: Challenge;
+	/** Days a week the user plans to practise: drives goals and forecast dates. */
+	daysPerWeek: number;
+	/** Show a pace target during coach sessions. */
+	paceBar: boolean;
+	/** After a miss in training, show the first step of a quick method. */
+	methodHints: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -27,6 +34,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	revealAfter: 2,
 	highlightWrong: true,
 	challenge: "standard",
+	daysPerWeek: 5,
+	paceBar: true,
+	methodHints: true,
 };
 
 export const APP_VERSION = __APP_VERSION__;
@@ -35,15 +45,18 @@ interface Cache {
 	sessions: SessionRecord[];
 	questions: QuestionRecord[];
 	profile: Profile;
+	coach: Coach;
 }
 
 let cache: Cache | null = null;
+let cacheDay = "";
 let loading: Promise<Cache> | null = null;
 
 export const store = {
 	settings: structuredClone(DEFAULT_SETTINGS) as AppSettings,
 	/** Most recent profile, available synchronously once loaded (for instant game start). */
 	profile: null as Profile | null,
+	coach: null as Coach | null,
 	/** Plan prepared by the Train view / home card, ready to start inside a tap. */
 	plan: null as SessionPlan | null,
 };
@@ -76,13 +89,27 @@ export function applyTheme(): void {
 }
 
 export function data(): Promise<Cache> {
+	// Goals, due problems and "today" change at midnight, not only when data does.
+	if (cache && cacheDay !== new Date().toDateString()) invalidate();
 	if (cache) return Promise.resolve(cache);
 	if (!loading) {
 		loading = (async () => {
-			const [sessions, questions] = await Promise.all([allSessions(), allQuestions()]);
-			const profile = buildProfile(questions, sessions);
-			cache = { sessions, questions, profile };
+			const [stored, questions] = await Promise.all([allSessions(), allQuestions()]);
+			const now = Date.now();
+			const coach = buildCoach(questions, stored, { now, daysPerWeek: store.settings.daysPerWeek });
+			// The stored fatigue flag came from whichever version saved the game; re-judge it.
+			const by = new Map<string, QuestionRecord[]>();
+			for (const q of questions) {
+				const qs = by.get(q.sessionId);
+				if (qs) qs.push(q);
+				else by.set(q.sessionId, [q]);
+			}
+			const sessions = stored.map((s) => ({ ...s, fatigue: detectFatigue(by.get(s.id) ?? [], coach.pace) }));
+			const profile = buildProfile(questions, sessions, now);
+			cache = { sessions, questions, profile, coach };
+			cacheDay = new Date(now).toDateString();
 			store.profile = profile;
+			store.coach = coach;
 			loading = null;
 			return cache;
 		})();
@@ -93,14 +120,20 @@ export function data(): Promise<Cache> {
 
 export function invalidate(): void {
 	cache = null;
+	store.plan = null;
 }
 
-/** Recent adaptive plans (newest first), for the planner's variety guard. */
-export function recentPlans(sessions: readonly SessionRecord[]): SessionPlan[] {
+/** What the coach suggests next. */
+export function nextPlan(d: Cache): SessionPlan {
+	return recommend(d.coach, d.profile, { recent: recentPlans(d.sessions) });
+}
+
+/** Recent adaptive plans, newest first. */
+function recentPlans(sessions: readonly SessionRecord[]): SessionPlan[] {
 	return sessions
 		.filter((s) => s.plan && s.mode === "adaptive")
 		.sort((a, b) => b.endedAt - a.endedAt)
-		.slice(0, 2)
+		.slice(0, 4)
 		.map((s) => s.plan!);
 }
 
