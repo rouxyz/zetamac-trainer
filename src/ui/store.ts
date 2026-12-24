@@ -28,6 +28,8 @@ export interface AppSettings {
 	shareFull: boolean;
 	/** Random id the stats are kept under; empty when off. */
 	shareId: string;
+	/** Be counted in how many people use the app (src/account/count.ts). */
+	countMe: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -42,6 +44,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	shareStats: false,
 	shareFull: false,
 	shareId: "",
+	countMe: true,
 };
 
 export const APP_VERSION = __APP_VERSION__;

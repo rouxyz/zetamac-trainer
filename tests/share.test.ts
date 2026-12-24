@@ -111,9 +111,9 @@ describe("optional sharing", () => {
 	});
 
 	it("can never be switched on by a backup file", () => {
-		const out = makeBackup([], [], { settings: { theme: "dark", shareStats: true, shareFull: true, shareId: "a".repeat(32) } }, "t");
-		expect(JSON.stringify(out)).not.toMatch(/share/);
-		const r = parseBackup(JSON.stringify({ ...out, settings: { settings: { shareStats: true, shareFull: true, shareId: "b".repeat(32), theme: "light" } } }));
+		const out = makeBackup([], [], { settings: { theme: "dark", shareStats: true, shareFull: true, shareId: "a".repeat(32), countMe: true } }, "t");
+		expect(JSON.stringify(out)).not.toMatch(/share|countMe/);
+		const r = parseBackup(JSON.stringify({ ...out, settings: { settings: { shareStats: true, shareFull: true, shareId: "b".repeat(32), countMe: true, theme: "light" } } }));
 		expect(r.ok && r.settings).toEqual({ settings: { theme: "light" } });
 	});
 });

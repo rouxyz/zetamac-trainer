@@ -4,7 +4,7 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
-**Unit tests: `tests/`, Vitest, 131 tests.**
+**Unit tests: `tests/`, Vitest, 135 tests.**
 
 | File | Covers |
 |---|---|
@@ -26,6 +26,7 @@
 | | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
 | `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
 | `server.test.ts` | **Account server** over SQLite: unique names, right and wrong passwords, one try per captcha, guessing limits, password change, deletion, separate accounts, paging, malformed uploads, other sites. |
+| | **Counting players:** once a day each even if an answer is lost, daily, weekly and monthly numbers that match the truth over 75 simulated days, no trace of a device after two days, and limits. |
 | `share.test.ts` | **Sharing:** averages and whole games contain only the documented fields, every kind of game the app can make is accepted by the server unchanged, and a backup file cannot switch sharing on. |
 | `install.test.ts` | The **Home Screen guide** picks the right steps for 17 kinds of browser. |
 | `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes and hundreds of random steps. |
@@ -46,6 +47,8 @@
 - a coach session: pace bar, first step after a miss, the miss coming back, and the report;
 - standard games showing none of that help;
 - sharing: nothing sent while off, the exact content shown, no log-in, ids or dates attached, once a day, deleted when choosing less, and switching off on one device reaches another that was offline;
+- being asked about sharing: only after the second game, never over a game or its results, after the Home Screen guide, final once answered, and nothing sent before that;
+- counting players: exactly what is sent, a new number each day, and the switch that stops it;
 - the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app.
 
 **Not covered by automation:** real WebKit and iOS behaviour. That means the system keyboard, Home Screen install, iOS storage policy and suspension. Use the checklist below.

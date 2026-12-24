@@ -16,8 +16,8 @@ export default defineConfig({
 		browserName: "chromium",
 		launchOptions: { executablePath },
 		trace: "off",
-		// The Home Screen tutorial would cover every other test; it has tests of its own.
-		storageState: { cookies: [], origins: [{ origin: "http://localhost:4173", localStorage: [{ name: "zd-install", value: "done" }] }] },
+		// The Home Screen guide and the question about sharing would cover every other test; they have tests of their own.
+		storageState: { cookies: [], origins: [{ origin: "http://localhost:4173", localStorage: ["zd-install", "zd-share"].map((name) => ({ name, value: "done" })) }] },
 	},
 	webServer: [
 		{

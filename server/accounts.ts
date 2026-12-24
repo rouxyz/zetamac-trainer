@@ -1,4 +1,5 @@
-// Zetadrill accounts: create, log in, sync. Runs on Cloudflare Workers with a D1
+// Zetadrill accounts: create, log in, sync. Also takes what people choose to share, and
+// counts how many devices use the app. Runs on Cloudflare Workers with a D1
 // database (worker.ts is the entry point) and on this computer (dev.ts).
 //
 // What it can see: usernames, when things were saved and how big they are. What it
@@ -45,10 +46,17 @@ const SCHEMA = [
 	"CREATE INDEX IF NOT EXISTS stats_month ON stats (month)",
 	// Whole games, only from people who chose to share everything. Same `k` as in stats.
 	"CREATE TABLE IF NOT EXISTS shared_games (k TEXT NOT NULL, g TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (k, g)) WITHOUT ROWID",
+	// Who is here (src/account/count.ts). `k` is random and new every day, and rows go after two days.
+	"CREATE TABLE IF NOT EXISTS here (day INTEGER NOT NULL, k TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (day, k)) WITHOUT ROWID",
+	// How many devices opened the app each day (days since 1970, UTC), by how many days ago they last did:
+	// -1 for new ones, 30 for 30 or more. Enough to count people over a week or a month without an id
+	// for anyone. Day 0 holds the number of new devices so far.
+	"CREATE TABLE IF NOT EXISTS days (day INTEGER NOT NULL, gap INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, gap)) WITHOUT ROWID",
 ];
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const TOKEN_LIFE = 365 * 24 * HOUR;
 const CAPTCHA_LIFE = 10 * MINUTE;
 export const MAX_PUSH = 40;
@@ -70,6 +78,10 @@ export const MAX_SHARED_GAMES = 2000;
  */
 const SHARING_MAX_DB = 250_000_000;
 const SHARED_PUSHES_A_DAY = 1000;
+/** For the same reason, counting stops for the day here. Each device costs about ten rows. */
+export const MAX_COUNTED_A_DAY = 4000;
+/** Per address, where a whole school can share one. */
+const COUNTED_PER_ADDRESS = 200;
 
 /** An error the app can show; `code` is what it switches on. */
 class Refuse extends Error {
@@ -311,6 +323,32 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 				return {};
 			}
 			return { have: (await db.prepare("SELECT g FROM shared_games WHERE k = ?").bind(k).all<{ g: string }>()).results.map((r) => r.g) };
+		}
+
+		case "/here": {
+			const { day, k, gap } = body as { day?: unknown; k?: unknown; gap?: unknown };
+			const whole = (x: unknown, lo: number, hi: number): x is number => Number.isInteger(x) && (x as number) >= lo && (x as number) <= hi;
+			const today = Math.floor(now / DAY);
+			// A day either side, for clocks that are a little off around midnight.
+			if (!whole(day, today - 1, today + 1) || !isStr(k, /^[0-9a-f]{16}$/) || !(gap === null || whole(gap, 1, 30))) throw new Refuse(400, "bad_request");
+			const known = await db.prepare("SELECT seen FROM here WHERE day = ? AND k = ?").bind(day, k).first<{ seen: number }>();
+			if (known) {
+				if (now - known.seen >= MINUTE) await db.prepare("UPDATE here SET seen = ? WHERE day = ? AND k = ?").bind(now, day, k).run();
+				return {};
+			}
+			await limit(db, `here|${ip}`, COUNTED_PER_ADDRESS, DAY, now);
+			const { n } = (await db.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM days WHERE day = ?").bind(day).first<{ n: number }>())!;
+			if (n >= MAX_COUNTED_A_DAY) throw new Refuse(429, "slow_down");
+			// Counted only if the row below is not there yet, in one step, so nobody is counted twice.
+			const count = (on: number) =>
+				db.prepare("INSERT INTO days (day, gap, n) SELECT ?1, ?2, 1 WHERE NOT EXISTS (SELECT 1 FROM here WHERE day = ?3 AND k = ?4) ON CONFLICT (day, gap) DO UPDATE SET n = n + 1").bind(on, gap ?? -1, day, k);
+			await db.batch([
+				count(day),
+				...(gap === null ? [count(0)] : []),
+				db.prepare("INSERT INTO here (day, k, seen) VALUES (?, ?, ?) ON CONFLICT (day, k) DO NOTHING").bind(day, k, now),
+				db.prepare("DELETE FROM here WHERE day < ?").bind(today - 1),
+			]);
+			return {};
 		}
 
 		case "/logout": {

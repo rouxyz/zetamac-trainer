@@ -1,6 +1,6 @@
 # Architecture
 
-Zetadrill is a static, local-first PWA with no network dependency at runtime. An optional account adds a small server that holds an encrypted copy for other devices (see Accounts and syncing). Once the files are cached, everything works offline: playing, question generation, analysis, history and backup. `RESEARCH.md` explains why this stack was chosen.
+Zetadrill is a static, local-first PWA with no network dependency at runtime. An optional account adds a small server that holds an encrypted copy for other devices (see Accounts and syncing). The same server counts how many devices use the app. Once the files are cached, everything works offline: playing, question generation, analysis, history and backup. `RESEARCH.md` explains why this stack was chosen.
 
 ```
 index.html               static shell + the game layer (always in the DOM, so focus works instantly)
@@ -28,6 +28,8 @@ src/
     crypto.ts            password → keys; encrypting and compressing games
     sync.ts              the sync algorithm, independent of browser and server
     account.ts           create, log in, log out, and when to sync
+    share.ts             sending and withdrawing what people choose to share
+    count.ts             counting how many devices use the app
     api.ts               requests and error messages
   data/
     db.ts                IndexedDB wrapper (sessions, questions, kv)
@@ -37,6 +39,9 @@ src/
     results.ts           end-of-game screen and report
     store.ts             settings + cached history/profile, invalidated on every write
     charts.ts            SVG line/bar/scatter and the trajectory chart, with tooltips and table views
+    sheet.ts             panels that come up by themselves: when, how often, one at a time
+    install.ts           the Home Screen guide
+    sharing.ts           asking whether to share, in Settings and after a couple of games
     sw-client.ts         service-worker registration and update prompt
     views/               home, progress, account, play setup, train, stats (lazy chunk), history, settings
   main.ts                boot, tab bar, hash router
@@ -107,13 +112,22 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - *Choice.* Backup files leave the choice out, and the next person to log in on a device starts with it off. People who chose averages before "everything" existed stay on averages.
 - *Reading it.* `SELECT data FROM stats` and `SELECT k, data FROM shared_games`. A game's `q` holds one array per question: operation (0 add, 1 subtract, 2 multiply, 3 divide), a, b, ms, ms to first key, flags (1 solved, 2 timing reliable), pace target, then wrong entries; -1 means none. Order a person's games by `d`, then `n`.
 
+*Asking.* `ui/sharing.ts` brings the question up once two games are saved, after the Home Screen guide if both are due. Any answer is final. Closing it without one brings it back once, a week later (`localStorage`, `zd-share`).
+
+**Counting players (`account/count.ts`).** While the app is on screen it posts `/here` on opening and every 4 minutes. It sends the UTC day number, a random code made fresh each day, and `gap`: days since this device was last counted, at most 30, or null if it never was. The server keeps the codes for two days (`here`) and otherwise only numbers of devices per day and gap (`days`).
+
+- *Why `gap`.* A week's visitors are everyone whose first visit that week falls in it, and a visit is the first if the one before it was longer ago than the week began. So unique counts for up to 30 days need no lasting id. `tests/server.test.ts` checks this against the truth over 75 simulated days.
+- *What it counts.* Devices rather than people: a phone and a laptop are two, and so are Safari and the Home Screen app on one iPhone. Offline play is not seen. Automated browsers are left out.
+- *Reading it.* For day `D` (days since 1970) and a period of `N` days: `SELECT SUM(n) FROM days WHERE day > D-N AND (gap < 0 OR day - gap <= D-N)`. New devices so far: `SELECT n FROM days WHERE day = 0`. Here now: rows in `here` with `seen` in the last 5 minutes.
+- *Failure.* If the server cannot be reached nothing is shown and nothing is queued; the next try, or the next day's `gap`, puts it right.
+
 **Limits.** Log-in attempts are limited per name and per address, sign-ups and captchas per address, and accounts in total. A captcha picture works once. It deters casual bots; it would not stop a determined one.
 
 ## Offline and updates
 
 **Precaching.** At build time `vite.config.ts` lists every emitted file plus the icons and manifest. It writes them into `sw.js`, with a version derived from a content hash.
 
-**Home Screen guide.** `ui/install.ts` picks the steps from the browser's user agent and brings them up on the home page, for phones only: once, once more a week after "Not now", and never over a game or in the installed app. It remembers this in `localStorage` (`zd-install`). Where the browser offers one-tap installing (`beforeinstallprompt`, Android), a button replaces the steps.
+**Home Screen guide.** `ui/install.ts` picks the steps from the browser's user agent and brings them up on the home page, for phones only: once, once more a week after "Not now", and never over a game or in the installed app. It remembers this in `localStorage` (`zd-install`, see `ui/sheet.ts`). Where the browser offers one-tap installing (`beforeinstallprompt`, Android), a button replaces the steps.
 
 **Install.** The worker precaches everything. When activated, it deletes old `zetadrill-*` caches.
 

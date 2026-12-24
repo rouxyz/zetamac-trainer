@@ -7,6 +7,8 @@ import { offerInstall } from "./ui/install";
 import { isPlaying, recoverDraft, setFinishHandler } from "./ui/play";
 import { showResults } from "./ui/results";
 import { startAccount } from "./account/account";
+import { startCounting } from "./account/count";
+import { offerSharing } from "./ui/sharing";
 import { data, loadSettings } from "./ui/store";
 import { registerSw } from "./ui/sw-client";
 import { renderAccount, watchSync } from "./ui/views/account";
@@ -51,7 +53,8 @@ let routeSeq = 0;
 async function route(): Promise<void> {
 	if (isPlaying()) return;
 	const seq = ++routeSeq;
-	const [, view = "home", sub] = location.hash.replace(/^#/, "").split("/");
+	const [, name, sub] = location.hash.replace(/^#/, "").split("/");
+	const view = name || "home";
 	// A fresh container per visit: async renders that finish after the user has
 	// moved on write into a detached element instead of over the new view.
 	const root = h("div");
@@ -86,8 +89,11 @@ async function route(): Promise<void> {
 				break;
 			default:
 				await renderHome(root);
-				if (seq === routeSeq) offerInstall((await data()).sessions.length);
 		}
+		// One thing at a time, and only on pages where people are about to start something.
+		if (!["home", "play", "train"].includes(view)) return;
+		const games = await data().then((d) => d.sessions.length, () => 0);
+		if (seq === routeSeq && !(view === "home" && offerInstall(games))) offerSharing(games);
 	} catch (e) {
 		console.error(e);
 		mount(root, h("h1", null, "Something went wrong"), h("p", { class: "muted" }, String((e as Error)?.message ?? e)), h("p", null, "Your saved data is untouched. Try reloading."));
@@ -113,6 +119,7 @@ async function boot(): Promise<void> {
 	void data(); // warm the profile so planned sessions can start instantly
 	void navigator.storage?.persist?.().catch(() => {});
 	registerSw();
+	startCounting();
 	// Games fetched from the account appear at once, unless that would interrupt something.
 	watchSync(() => {
 		const view = location.hash.replace(/^#\/?/, "").split("/")[0] || "home";

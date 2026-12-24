@@ -37,8 +37,8 @@ export function makeBackup(
 /** Backups carry the app settings and little else: never an account's log-in or keys. */
 function onlySettings(all: Record<string, unknown>): Record<string, unknown> {
 	if (!isObj(all.settings)) return {};
-	// Sharing stats is a choice made on a device, never something a file can switch on.
-	const { shareStats: _, shareFull: __, shareId: ___, ...settings } = all.settings;
+	// Sharing and being counted are choices made on a device, never something a file can switch on.
+	const { shareStats: _, shareFull: __, shareId: ___, countMe: ____, ...settings } = all.settings;
 	return { settings };
 }
 

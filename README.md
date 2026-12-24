@@ -116,18 +116,19 @@ Accounts need the small server in `server/`, which runs on Cloudflare's free pla
 2. Set `ORIGINS` in `wrangler.toml` to the site's address, then run `npx wrangler deploy`. The tables are created on first use.
 3. Put the address it prints in `.env.production` as `VITE_ACCOUNTS_URL=https://…` and rebuild the app. `npm run dev` uses the local server instead.
 
-`MAX_USERS` caps the number of accounts, so strangers cannot use up the free plan. For the same reason, shared data stops growing at half of the free database (see the limits at the top of `server/accounts.ts`).
+`MAX_USERS` caps the number of accounts, so strangers cannot use up the free plan. For the same reason, shared data stops growing at half of the free database, and counting stops at 4,000 devices a day (see the limits at the top of `server/accounts.ts`).
 
 After deploying, open the URL on your iPhone in Safari and follow the installation steps above.
 
 ## Privacy
 
-No tracking, and no analytics unless you choose to share your practice as described below.
+Your games stay on your device unless you make an account or choose to share them. The app also counts how many people use it, without knowing who they are, and you can switch that off.
 
-- **Without an account or sharing,** nothing is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files.
-- **With an account,** games and settings are encrypted on the device before they are uploaded, with a key that comes from your password. The server cannot read them, and it never receives the password. It does store the username, how many games there are, their size, and the order they arrived in. Network addresses are used only to count attempts, as a scrambled value that changes daily.
+- **Without an account or sharing,** nothing about your games is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files, and the count below.
+- **Counting players** shows how many people use Zetadrill now, today, this week and this month. While the app is on screen it tells its server so every few minutes, with two things: a random number that changes every day, and how many days ago you last opened the app (or that you are new). The number is deleted within two days, and only totals per day are kept. Nothing connects one day to the next, or either to a username or a game. Switch it off in Settings → Counting players.
+- **With an account,** games and settings are encrypted on the device before they are uploaded, with a key that comes from your password. The server cannot read them, and it never receives the password. It does store the username, how many games there are, their size, and the order they arrived in. Network addresses are used only to limit how often one address can try things (logging in, or being counted as a new player), as a scrambled value that changes daily.
 - **Deleting an account** removes all of it from the server at once. Cloudflare, which hosts the server, keeps recovery copies of the database for up to 7 days.
-- **Sharing is optional and off by default.** Its purpose is to find out which kinds of practice make people faster, and to give new players better forecasts and difficulty. Settings → Help improve Zetadrill shows exactly what each level would send before anything is sent:
+- **Sharing is optional and off by default.** The app asks once after your first couple of games, and once more a week later if you close the question without answering. Its purpose is to find out which kinds of practice make people faster, and to give new players better forecasts and difficulty. Settings → Help improve Zetadrill shows exactly what each level would send before anything is sent:
   - **Averages:** practice days, how the projected score changed with practice, and the number of answers, average time and accuracy per problem type, all rounded.
   - **Everything:** the averages, plus each game: every question, what was typed, the time taken (to a hundredth of a second), the kind of session, and how far apart sessions were. Numbers of six digits or more typed as an answer are left out, in case something private was typed by mistake.
 - **What sharing never includes:** your username, real dates or times, or anything about your device. Days are shifted by a secret number. It is sent at most once a day without any log-in, under a random code that the server keeps only in scrambled form, together with the month it last arrived.

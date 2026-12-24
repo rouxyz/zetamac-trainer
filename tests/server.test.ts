@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { seeded } from "../src/core/generate";
 import { captchaSvg, captchaWord } from "../server/captcha";
 import { localDatabase } from "../server/dev";
-import { createWorker, type Env, MAX_PUSH } from "../server/accounts";
+import { createWorker, type Env, MAX_COUNTED_A_DAY, MAX_PUSH } from "../server/accounts";
+import { type Mark, markFor } from "../src/account/count";
 
 const SITE = "https://example.test";
 const key = (n: number) => n.toString(16).padStart(64, "0");
@@ -228,5 +230,101 @@ describe("item store", () => {
 		expect((await s.post("/sync", {}, { token })).headers.get("Access-Control-Allow-Origin")).toBe(SITE);
 		expect((await s.post("/sync", {}, {})).status).toBe(401);
 		expect((await s.post("/nothing")).status).toBe(404);
+	});
+});
+
+describe("counting players", () => {
+	const DAY = 86_400_000;
+	const T0 = 20_000 * DAY + 12 * 3_600_000;
+	/** A server whose clock the test moves, and devices that open the app on it. */
+	function world() {
+		const s = server();
+		let day = 20_000;
+		let codes = 0;
+		const at = (d: number, ms = 0) => {
+			day = d;
+			vi.setSystemTime(T0 + (d - 20_000) * DAY + ms);
+		};
+		const device = () => {
+			let mark: Mark | null = null;
+			return async (o: { answered?: boolean; ip?: string } = {}) => {
+				const m: Mark = markFor(mark, day, () => (++codes).toString(16).padStart(16, "0"));
+				const r = await s.post("/here", { day: m.day, k: m.k, gap: m.gap }, { ip: o.ip });
+				mark = r.status === 200 && o.answered !== false ? { ...m, last: m.day } : m;
+				return r.status;
+			};
+		};
+		const one = async (sql: string) => Object.values((await s.env.DB.prepare(sql).first<Record<string, number>>())!)[0];
+		return {
+			...s, at, device, one,
+			on: (d: number) => one(`SELECT COALESCE(SUM(n), 0) FROM days WHERE day = ${d}`),
+			ever: () => one("SELECT COALESCE(SUM(n), 0) FROM days WHERE day = 0"),
+			/** Different devices in the `n` days up to `d`: the first visit of each. */
+			within: (n: number, d: number) => one(`SELECT COALESCE(SUM(n), 0) FROM days WHERE day > ${d - n} AND day <= ${d} AND (gap < 0 OR day - gap <= ${d - n})`),
+			now: () => one(`SELECT COUNT(*) FROM here WHERE seen > ${Date.now() - 5 * 60_000}`),
+		};
+	}
+	beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+	afterEach(() => void vi.useRealTimers());
+
+	it("counts each device once a day, also when an answer was lost, and knows who is here now", async () => {
+		const w = world();
+		const [ada, bob] = [w.device(), w.device()];
+		w.at(20_000);
+		await ada({ answered: false });
+		await ada();
+		await bob();
+		expect([await w.on(20_000), await w.ever(), await w.now()]).toEqual([2, 2, 2]);
+		w.at(20_000, 4 * 60_000);
+		await ada();
+		w.at(20_000, 7 * 60_000);
+		expect([await w.on(20_000), await w.now()]).toEqual([2, 1]);
+		w.at(20_001);
+		await ada();
+		expect([await w.on(20_001), await w.ever(), await w.now()]).toEqual([1, 2, 1]);
+	});
+
+	it("gets weeks and months right without knowing who anyone is", async () => {
+		const w = world();
+		const rnd = seeded(7);
+		const people = Array.from({ length: 12 }, (_, i) => ({ open: w.device(), often: 0.02 + i * 0.07 }));
+		const came: Set<number>[] = [];
+		for (let d = 0; d < 75; d++) {
+			w.at(20_000 + d);
+			came[d] = new Set();
+			for (const [i, p] of people.entries()) {
+				if (rnd() > p.often) continue;
+				await p.open({ ip: String(i) });
+				came[d].add(i);
+			}
+			if (d % 5) continue;
+			for (const n of [1, 7, 30]) expect(await w.within(n, 20_000 + d)).toBe(new Set(came.slice(Math.max(0, d - n + 1)).flatMap((x) => [...x])).size);
+			expect(await w.ever()).toBe(new Set(came.flatMap((x) => [...x])).size);
+		}
+	});
+
+	it("keeps no trace of a device after two days", async () => {
+		const w = world();
+		for (const d of [20_000, 20_001, 20_002]) {
+			w.at(d);
+			await w.device()();
+		}
+		expect(await w.one("SELECT MIN(day) FROM here")).toBe(20_001);
+		// What stays is a day, a number of days and a count.
+		expect(Object.keys((await w.env.DB.prepare("SELECT * FROM days").first<object>())!).sort()).toEqual(["day", "gap", "n"]);
+	});
+
+	it("refuses anything odd, and stops at its limits while accounts carry on", async () => {
+		const w = world();
+		w.at(20_000);
+		const ok = { day: 20_000, k: "a".repeat(16), gap: null };
+		for (const bad of [{}, { ...ok, day: 19_998 }, { ...ok, day: "20000" }, { ...ok, k: "ada" }, { ...ok, gap: 0 }, { ...ok, gap: 31 }, { ...ok, gap: undefined }]) expect((await w.post("/here", bad)).status).toBe(400);
+		expect(await w.on(20_000)).toBe(0);
+		const codes: number[] = [];
+		for (let i = 0; i < 201; i++) codes.push(await w.device()({ ip: "6.6.6.6" }));
+		expect([codes[199], codes[200], await w.on(20_000)]).toEqual([200, 429, 200]);
+		await w.env.DB.prepare(`UPDATE days SET n = ${MAX_COUNTED_A_DAY} WHERE day = 20000`).run();
+		expect(await w.device()()).toBe(429);
+		expect((await w.signup("ada")).status).toBe(200);
 	});
 });

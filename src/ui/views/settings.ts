@@ -5,14 +5,14 @@ import { accountsAvailable, forgetAccount, status } from "../../account/account"
 import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, kvAll } from "../../data/db";
 import { makeBackup, parseBackup } from "../../data/backup";
 import { chips, h, mount, toast } from "../dom";
-import { APP_VERSION, type Challenge, data, DEFAULT_SETTINGS, invalidate, IS_BETA, loadSettings, saveSettings, store, type Theme } from "../store";
+import { APP_VERSION, type Challenge, DEFAULT_SETTINGS, invalidate, IS_BETA, loadSettings, saveSettings, store, type Theme } from "../store";
 import { installSection } from "../install";
 import { accountLine } from "./account";
-import { setShareLevel, shareableGames, shareIfDue, shareLevel, type ShareLevel } from "../../account/share";
-import { describeGame, describeStats, sharedStats } from "../../engine/share";
+import { countingChanged } from "../../account/count";
+import { setShareLevel, shareIfDue } from "../../account/share";
+import { REPO, shareSection } from "../sharing";
 import { checkForUpdate } from "../sw-client";
 
-const REPO = "https://github.com/rouxyz/zetamac-trainer";
 const link = (text: string, href: string) => h("a", { href, target: "_blank", rel: "noopener" }, text);
 
 export function renderSettings(root: HTMLElement): void {
@@ -67,11 +67,18 @@ export function renderSettings(root: HTMLElement): void {
 			{ class: "small muted" },
 			status()
 				? "Your games are on this device and, encrypted, in your account. Keep a backup too: without your password, nobody can open the account."
-				: `Your games stay on this device${st.shareStats ? ", apart from what you chose to share below" : ". Nothing is sent anywhere"}. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate).`,
+				: `Your games stay on this device${st.shareStats ? ", apart from what you chose to share below" : ""}. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate).`,
 		),
 		h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: exportData }, "Export JSON"), importButton(false, redraw), importButton(true, redraw)),
 		storageInfo,
 		accountsAvailable() ? [h("h2", null, "Help improve Zetadrill"), shareSection(redraw)] : null,
+		accountsAvailable()
+			? [
+					h("h2", null, "Counting players"),
+					toggle("Count me", st.countMe, (v) => void set(() => (st.countMe = v)).then(countingChanged)),
+					h("p", { class: "small muted" }, "While Zetadrill is open it tells its server that someone is here, so its maker can see how many people use it. It sends a random number that changes every day and how many days ago you last opened the app. Never who you are, or anything about your games."),
+				]
+			: null,
 		h("h2", null, "Reset"),
 		h(
 			"div",
@@ -120,43 +127,6 @@ export function renderSettings(root: HTMLElement): void {
 		IS_BETA ? h("p", { class: "small muted" }, "This is a beta: things may change or go wrong, so export a backup now and then.") : null,
 		h("p", { class: "small" }, link("Report a problem", `${REPO}/issues`), " · ", link("Privacy", `${REPO}#privacy`)),
 		h("button", { class: "btn small", type: "button", onclick: () => void checkForUpdate(true) }, "Check for update"),
-	);
-}
-
-/** Off unless chosen here. Shows the exact content before anything is sent. */
-function shareSection(redraw: () => void): HTMLElement {
-	const level = shareLevel();
-	const list = h("div", { class: "small muted" }, "Loading…");
-	const fill = async () => {
-		const s = sharedStats((await data()).coach);
-		if (!s) return mount(list, "Nothing yet: this starts after your first 100 answers.");
-		// Any id gives the same preview; the real one is only made when sharing starts.
-		const games = (await shareableGames(store.settings.shareId || "preview")).map((x) => x.game);
-		const ul = (xs: string[]) => h("ul", { style: "padding-left:18px;margin:6px 0 10px" }, xs.map((x) => h("li", null, x)));
-		mount(list, h("strong", null, "Averages"), ul(describeStats(s)), h("strong", null, "Everything: the above, and each game"), ul([`${games.length} games, ${games.reduce((a, g) => a + g.q.length, 0)} questions`, ...games.slice(-3).reverse().map((g) => describeGame(g)), "Days are shifted by a secret number: they show how far apart games were, not the dates."]));
-	};
-	return h(
-		"div",
-		null,
-		h("p", { class: "small muted" }, "Choose what to share to help work out which practice makes people faster."),
-		chips<ShareLevel>(
-			[
-				{ value: "off", label: "Off" },
-				{ value: "averages", label: "Averages" },
-				{ value: "everything", label: "Everything" },
-			],
-			level,
-			(v) => {
-				if (v === level) return;
-				void setShareLevel(v)
-					.then((done) => toast(v !== "off" && (level === "off" || v === "everything") ? "Thank you. Change it any time." : done ? "What you had shared was deleted" : "Changed. What you had shared will be deleted when you are next online", 3500))
-					.then(redraw);
-			},
-		),
-		h("p", { class: "small", style: "margin-top:10px" }, h("strong", null, "Averages: "), "rough numbers only, like your time per problem type and how your score changed."),
-		h("p", { class: "small" }, h("strong", null, "Everything: "), "also every question you were asked, what you typed and how long you took, the kind of session, and how far apart sessions were. This shows best which practice really works."),
-		h("p", { class: "small muted" }, "Never your username, real dates or times, or your device. It is kept under a random code that is not connected to an account. Choosing less deletes what you shared before. Under 13? Ask a parent first."),
-		h("details", { ontoggle: () => void fill() }, h("summary", null, "See exactly what each one shares"), list),
 	);
 }
 
@@ -223,10 +193,10 @@ function importButton(replace: boolean, redraw: () => void): HTMLElement {
 		invalidate();
 		store.plan = null;
 		if (replace) {
-			const { shareStats, shareFull, shareId } = store.settings;
+			const { shareStats, shareFull, shareId, countMe } = store.settings;
 			await loadSettings();
 			// Not in the file, so keep this device's own choice.
-			Object.assign(store.settings, { shareStats, shareFull, shareId });
+			Object.assign(store.settings, { shareStats, shareFull, shareId, countMe });
 			await saveSettings();
 			redraw(); // this page still shows, and would edit, the settings from before
 		}

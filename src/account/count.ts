@@ -1,0 +1,69 @@
+// Counting players: while the app is on screen it tells the server so, every few
+// minutes. That says how many people are here now, and how many came each day.
+//
+// Nothing sent says who anyone is. The code is random and changes every day, so one
+// day cannot be linked to the next. "How many this week" is worked out from `gap`, the
+// number of days since this device last opened the app. No log-in is sent, and nothing
+// about games. Settings has a switch.
+
+import { store } from "../ui/store";
+import { ACCOUNTS_URL, call } from "./api";
+
+const KEY = "zd-here";
+const DAY = 86_400_000;
+/** The server's "here now" means seen in the last 5 minutes. */
+const EVERY = 4 * 60_000;
+
+export interface Mark {
+	/** Days since 1970 (UTC). */
+	day: number;
+	/** Today's random code. */
+	k: string;
+	/** Days since the last counted day, at most 30; null on a device never counted before. */
+	gap: number | null;
+	/** The last day the server confirmed. Stays on the device. */
+	last: number | null;
+}
+
+/** Today's mark: the same one all day, so that asking twice never counts twice. */
+export function markFor(before: Mark | null, today: number, random: () => string): Mark {
+	if (before?.day === today) return before;
+	const last = before?.last ?? null;
+	return { day: today, k: random(), gap: last === null ? null : Math.min(30, Math.max(1, today - last)), last };
+}
+
+const newCode = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const save = (m: Mark) => localStorage.setItem(KEY, JSON.stringify(m));
+
+let sentAt = 0;
+async function sayHere(): Promise<void> {
+	if (!ACCOUNTS_URL || navigator.webdriver) return; // not automated browsers
+	if (!store.settings.countMe || document.visibilityState !== "visible" || navigator.onLine === false || Date.now() - sentAt < 60_000) return;
+	sentAt = Date.now();
+	try {
+		const m = markFor(JSON.parse(localStorage.getItem(KEY) ?? "null") as Mark | null, Math.floor(Date.now() / DAY), newCode);
+		save(m); // before sending: if the answer is lost, the next try is the same person
+		await call("/here", { day: m.day, k: m.k, gap: m.gap });
+		if (store.settings.countMe) save({ ...m, last: m.day });
+	} catch {
+		// Offline, or no storage (then every visit would look new, so it is not counted).
+	}
+}
+
+/** Call once at start. */
+export function startCounting(): void {
+	void sayHere();
+	setInterval(() => void sayHere(), EVERY);
+	document.addEventListener("visibilitychange", () => void sayHere());
+}
+
+/** After the switch in Settings changes. */
+export function countingChanged(): void {
+	sentAt = 0;
+	if (store.settings.countMe) return void sayHere();
+	try {
+		localStorage.removeItem(KEY);
+	} catch {
+		/* nothing was kept */
+	}
+}

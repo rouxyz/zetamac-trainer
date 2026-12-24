@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { devices, expect, type Page, test } from "@playwright/test";
+import { type Browser, devices, expect, type Page, test } from "@playwright/test";
 import { makeBackup } from "../src/data/backup";
 import { baseline, simulate } from "../tests/sim";
 
@@ -555,6 +555,130 @@ test.describe("optional sharing", () => {
 		expect(sent.filter((x) => x.body.add)).toEqual([]);
 		await other.context().close();
 	});
+});
+
+test.describe("asking about sharing", () => {
+	const sheet = (page: Page) => page.getByRole("dialog");
+	const saved = (page: Page) => page.evaluate(() => localStorage.getItem("zd-share"));
+	const asked = "Help make Zetadrill better?";
+	/** Someone new, who has dealt with the Home Screen guide unless `guide`. */
+	const newcomer = async (browser: Browser, use: object, guide = false) => {
+		const localStorage = guide ? [] : [{ name: "zd-install", value: "done" }];
+		const page = await (await browser.newContext({ ...use, storageState: { cookies: [], origins: [{ origin: "http://localhost:4173", localStorage }] } })).newPage();
+		const sent: string[] = [];
+		page.on("request", (r) => void (r.url().includes("/stats") && r.method() === "POST" && sent.push(new URL(r.url()).pathname)));
+		await page.goto("/");
+		return { page, sent };
+	};
+	async function play(page: Page) {
+		await page.getByRole("button", { name: "Start" }).first().click();
+		await answer(page, 1);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("Saved");
+	}
+	const finish = (page: Page) => page.getByRole("button", { name: "Done" }).click();
+
+	test("comes up after the second game, never over one, and 'No thanks' is final", async ({ browser }, info) => {
+		const { page, sent } = await newcomer(browser, info.project.use);
+		await play(page);
+		await finish(page);
+		await page.waitForTimeout(1200);
+		await expect(sheet(page)).toHaveCount(0);
+		await play(page);
+		await page.waitForTimeout(1200);
+		await expect(sheet(page)).toHaveCount(0); // not over the results
+		await finish(page);
+		await expect(sheet(page)).toContainText(asked);
+		await expect(sheet(page)).toContainText("what you typed");
+		await expect(sheet(page)).toContainText("Ask a parent first");
+		await expect(sheet(page).getByRole("link", { name: "Send feedback" })).toHaveAttribute("href", /\/issues$/);
+		await page.screenshot({ path: info.outputPath("ask.png") });
+		await sheet(page).getByRole("button", { name: "No thanks" }).click();
+		await expect(sheet(page)).toHaveCount(0);
+		expect(await saved(page)).toBe("done");
+		await page.reload();
+		await page.waitForTimeout(1200);
+		await expect(sheet(page)).toHaveCount(0);
+		await page.goto("/#/settings");
+		await expect(page.getByRole("button", { name: "Off", exact: true })).toHaveAttribute("aria-pressed", "true");
+		expect(sent).toEqual([]);
+		await page.context().close();
+	});
+
+	test("closing it without an answer shares nothing and asks once more, a week later; a choice is kept", async ({ browser }, info) => {
+		const { page, sent } = await newcomer(browser, info.project.use);
+		for (let i = 0; i < 2; i++) {
+			await play(page);
+			await finish(page);
+		}
+		await expect(sheet(page)).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(sheet(page)).toHaveCount(0);
+		await page.reload();
+		await page.waitForTimeout(1200);
+		await expect(sheet(page)).toHaveCount(0);
+		expect(sent).toEqual([]);
+
+		await page.evaluate((t) => localStorage.setItem("zd-share", String(t)), Date.now() - 8 * 86_400_000);
+		await page.reload();
+		await sheet(page).getByRole("button", { name: "Share averages only" }).click();
+		await expect(page.locator("#toast")).toContainText("Thank you");
+		expect(await saved(page)).toBe("done");
+		await page.goto("/#/settings");
+		await expect(page.getByRole("button", { name: "Averages", exact: true })).toHaveAttribute("aria-pressed", "true");
+		await page.context().close();
+	});
+
+	test("waits its turn behind the Home Screen guide, and leaves people who already share alone", async ({ browser }, info) => {
+		const { page } = await newcomer(browser, info.project.use, true);
+		await expect(sheet(page)).toContainText("Home Screen");
+		await sheet(page).getByRole("button", { name: "Got it" }).click();
+		for (let i = 0; i < 2; i++) {
+			await play(page);
+			await finish(page);
+		}
+		await expect(sheet(page)).toContainText(asked);
+		await sheet(page).getByRole("button", { name: "Share everything" }).click();
+		await expect(page.locator("#toast")).toContainText("Thank you");
+		// Switched off later: that is an answer too.
+		await page.evaluate(() => localStorage.removeItem("zd-share"));
+		await page.reload();
+		await expect.poll(() => saved(page)).toBe("done");
+		await page.context().close();
+	});
+});
+
+test("counting players: sends a daily random number and nothing else, and has a switch", async ({ browser }, info) => {
+	const context = await browser.newContext(info.project.use);
+	// The app does not count automated browsers such as this one.
+	await context.addInitScript(() => Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false }));
+	const page = await context.newPage();
+	const sent: { body: any; auth: string | undefined }[] = [];
+	page.on("request", (r) => void (r.url().endsWith("/here") && r.method() === "POST" && sent.push({ body: JSON.parse(r.postData()!), auth: r.headers().authorization })));
+	const ok = page.waitForResponse((r) => r.url().endsWith("/here") && r.request().method() === "POST");
+	await page.goto("/");
+	expect((await ok).status()).toBe(200);
+	expect(sent).toEqual([{ body: { day: Math.floor(Date.now() / 86_400_000), k: expect.stringMatching(/^[0-9a-f]{16}$/), gap: null }, auth: undefined }]);
+	const mark = () => page.evaluate(() => JSON.parse(localStorage.getItem("zd-here") ?? "null"));
+	await expect.poll(async () => (await mark())?.last).toBe(sent[0].body.day);
+
+	// The next day: a new number, and only how long it has been.
+	await page.evaluate(() => {
+		const m = JSON.parse(localStorage.getItem("zd-here")!);
+		localStorage.setItem("zd-here", JSON.stringify({ ...m, day: m.day - 3, last: m.last - 3 }));
+	});
+	await page.reload();
+	await expect.poll(() => sent.length).toBe(2);
+	expect(sent[1].body).toEqual({ day: sent[0].body.day, k: expect.any(String), gap: 3 });
+	expect(sent[1].body.k).not.toBe(sent[0].body.k);
+
+	await page.goto("/#/settings");
+	await page.getByLabel("Count me").click();
+	await expect.poll(mark).toBeNull();
+	await page.reload();
+	await page.waitForTimeout(1000);
+	expect(sent).toHaveLength(2);
+	await context.close();
 });
 
 test("the app says it is a beta and where to report problems", async ({ page }) => {

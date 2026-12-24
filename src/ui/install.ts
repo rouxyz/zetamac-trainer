@@ -7,7 +7,7 @@
 import { accountsAvailable, status } from "../account/account";
 import { sessionIds } from "../data/db";
 import { h, s, toast } from "./dom";
-import { isPlaying } from "./play";
+import { openSheet, openSoon, reminder, type Sheet } from "./sheet";
 
 export type Guide = "ios-safari" | "ios-chrome" | "ios-other" | "ios-in-app" | "android-chrome" | "android-samsung" | "android-other" | "android-in-app";
 
@@ -89,6 +89,8 @@ interface InstallOffer extends Event {
 }
 let offer: InstallOffer | null = null;
 let refresh: () => void = () => {};
+const remind = reminder("zd-install");
+let sheet: Sheet | null = null;
 if (typeof window !== "undefined") {
 	window.addEventListener("beforeinstallprompt", (e) => {
 		e.preventDefault();
@@ -97,8 +99,8 @@ if (typeof window !== "undefined") {
 	});
 	window.addEventListener("appinstalled", () => {
 		offer = null;
-		remember("done");
-		document.querySelector<HTMLDialogElement>("dialog.sheet")?.close();
+		remind.done();
+		sheet?.done();
 	});
 }
 
@@ -140,87 +142,39 @@ async function copyLink(): Promise<void> {
 	}
 }
 
-// "done": never bring it up again. A time: put off once, then.
-const KEY = "zd-install";
-const WEEK = 7 * 86_400_000;
-function remember(value: string): void {
-	try {
-		localStorage.setItem(KEY, value);
-	} catch {
-		/* private mode: due() is false there too */
-	}
-}
-function due(now = Date.now()): boolean {
-	try {
-		const v = localStorage.getItem(KEY);
-		if (v === null) {
-			// Without working storage it would come up every single time.
-			localStorage.setItem(`${KEY}-test`, "1");
-			localStorage.removeItem(`${KEY}-test`);
-			return true;
-		}
-		return v !== "done" && now - Number(v) > WEEK;
-	} catch {
-		return false;
-	}
-}
-
-let timer = 0;
-/** Call when the home page is shown. Comes up at most twice, a week apart, and never over a game. */
-export function offerInstall(games: number): void {
+/** Call when the home page is shown. Returns whether the guide is about to come up. */
+export function offerInstall(games: number): boolean {
 	const g = guideFor(navigator.userAgent);
-	if (isInstalled()) return remember("done"); // Android shares this with the browser
-	if (!g || !due() || typeof HTMLDialogElement === "undefined") return;
-	clearTimeout(timer);
-	timer = window.setTimeout(() => {
-		const home = /^#?\/?(home)?$/.test(location.hash);
-		if (home && !isPlaying() && document.getElementById("overlay")!.hidden && !document.querySelector("dialog[open]")) showSheet(g, games);
-	}, 900);
+	if (isInstalled()) remind.done(); // Android shares this with the browser
+	if (!g || !remind.due()) return false;
+	openSoon(() => showGuide(g, games));
+	return true;
 }
 
-function showSheet(g: Guide, games: number): void {
+function showGuide(g: Guide, games: number): void {
 	const inApp = g.endsWith("in-app");
-	const body = h("div");
-	const next = localStorage.getItem(KEY) === null ? String(Date.now()) : "done"; // the second time is the last
-	// Saved at the tap itself: the "close" event comes later, and a reload could overtake it.
-	let chosen = false;
-	const choose = (value: string) => {
-		if (!chosen) remember(value);
-		chosen = true;
-		sheet.close();
-	};
-	const done = () => choose("done");
-	const notNow = () => choose(next);
-	const sheet = h(
-		"dialog",
-		{ class: "sheet", "aria-labelledby": "install-title" },
-		h("h1", { id: "install-title", tabindex: "-1", autofocus: true }, inApp ? "Open Zetadrill in your browser" : "Add Zetadrill to your Home Screen"),
-		h("p", { class: "muted" }, inApp ? "You are inside another app, where your games may not be kept. In your browser you can also add Zetadrill to your Home Screen." : "It opens full-screen like any other app, and works offline."),
-		body,
+	const opened = openSheet(
+		inApp ? "Open Zetadrill in your browser" : "Add Zetadrill to your Home Screen",
+		inApp ? "You are inside another app, where your games may not be kept. In your browser you can also add Zetadrill to your Home Screen." : "It opens full-screen like any other app, and works offline.",
+		remind,
+		() => {
+			sheet = null;
+			refresh = () => {};
+		},
 	);
-	const buttons = () =>
-		h(
-			"div",
-			{ class: "row", style: "margin-top:16px" },
-			// Not in another app, where the browser still has steps of its own to show, nor next to the one-tap button.
-			inApp || offer ? null : h("button", { class: "btn", type: "button", onclick: done }, "Got it"),
-			h("button", { class: "btn quiet", type: "button", onclick: notNow }, "Not now"),
+	sheet = opened;
+	refresh = () =>
+		opened.body.replaceChildren(
+			tutorial(g, games, opened.done),
+			h(
+				"div",
+				{ class: "row", style: "margin-top:16px" },
+				// Not in another app, where the browser still has steps of its own to show, nor next to the one-tap button.
+				inApp || offer ? null : h("button", { class: "btn", type: "button", onclick: opened.done }, "Got it"),
+				h("button", { class: "btn quiet", type: "button", onclick: opened.later }, "Not now"),
+			),
 		);
-	const draw = () => body.replaceChildren(tutorial(g, games, done), buttons());
-	refresh = draw;
-	draw();
-	sheet.addEventListener("click", (e) => {
-		if (e.target === sheet) notNow(); // the dimmed area around it
-		if ((e.target as HTMLElement).closest("a")) notNow();
-	});
-	sheet.addEventListener("close", () => {
-		// Closed another way, such as the back gesture. (If it was just installed, that is already saved.)
-		if (localStorage.getItem(KEY) !== "done") notNow();
-		refresh = () => {};
-		sheet.remove();
-	});
-	document.body.append(sheet);
-	sheet.showModal();
+	refresh();
 }
 
 /** For Settings: this phone's steps, or both kinds on a computer or tablet. */
@@ -232,7 +186,7 @@ export function installSection(): HTMLElement {
 	const draw = () =>
 		box.replaceChildren(
 			...(g
-				? [tutorial(g, games, () => remember("done"))]
+				? [tutorial(g, games, remind.done)]
 				: [h("details", null, h("summary", null, "On an iPhone or iPad"), tutorial("ios-safari", games, () => {})), h("details", null, h("summary", null, "On Android"), h("ol", { class: "steps" }, steps("android-chrome").map((x) => h("li", null, h("span", null, x)))))]),
 		);
 	draw();
