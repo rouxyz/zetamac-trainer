@@ -20,13 +20,11 @@ export interface GameOptions {
 	now: () => number;
 	/** Wall clock in ms (Date.now). */
 	wall: () => number;
-	/** Show the correct answer after this many wrong entries (0 = never). */
-	revealAfter: number;
 }
 
 export type InputResult =
 	| { kind: "correct" }
-	| { kind: "wrong"; reveal: boolean }
+	| { kind: "wrong" }
 	| { kind: "pending" }
 	| { kind: "ignored" };
 
@@ -133,17 +131,13 @@ export class Game {
 			const v = Number(value);
 			// Typing more digits after an error is the same mistake, not a new one.
 			const w = live.wrong;
-			if (w.length > 0 && value.startsWith(String(w[w.length - 1]))) return { kind: "wrong", reveal: this.revealNow() };
+			if (w.length > 0 && value.startsWith(String(w[w.length - 1]))) return { kind: "wrong" };
 			// Right digits, wrong sign: wait for the ± key rather than flag an error.
 			if (Math.abs(v) === Math.abs(ans) && typedDigits === ansDigits) return { kind: "pending" };
 			live.wrong.push(v);
-			return { kind: "wrong", reveal: this.revealNow() };
+			return { kind: "wrong" };
 		}
 		return { kind: "pending" };
-	}
-
-	private revealNow(): boolean {
-		return this.opts.revealAfter > 0 && (this.live?.wrong.length ?? 0) >= this.opts.revealAfter;
 	}
 
 	pause(): void {

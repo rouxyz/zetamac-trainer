@@ -83,7 +83,7 @@ export function playSession(
 ): { session: SessionRecord; questions: QuestionRecord[] } {
 	let t = 0;
 	const id = `learner-${++seq}`;
-	const game = new Game({ sessionId: id, mode: opts.mode, adaptive: opts.plan !== null, durationMs: opts.durationSec === null ? null : opts.durationSec * 1000, questionLimit: opts.questionLimit, next: opts.next, now: () => t, wall: () => opts.start + t, revealAfter: 0 });
+	const game = new Game({ sessionId: id, mode: opts.mode, adaptive: opts.plan !== null, durationMs: opts.durationSec === null ? null : opts.durationSec * 1000, questionLimit: opts.questionLimit, next: opts.next, now: () => t, wall: () => opts.start + t });
 	game.start();
 	while (game.state === "running") {
 		game.markVisible();

@@ -15,8 +15,6 @@ export interface AppSettings {
 	theme: Theme;
 	game: GameSettings;
 	presetId: string | null;
-	/** Show the correct answer after this many wrong entries (0 = never). */
-	revealAfter: number;
 	highlightWrong: boolean;
 	challenge: Challenge;
 	/** Days a week the user plans to practise: drives goals and forecast dates. */
@@ -36,7 +34,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	theme: "dark",
 	game: NORMAL,
 	presetId: "normal",
-	revealAfter: 2,
 	highlightWrong: true,
 	challenge: "standard",
 	daysPerWeek: 5,
@@ -73,7 +70,9 @@ export const store = {
 export async function loadSettings(): Promise<void> {
 	try {
 		const s = await kvGet<Partial<AppSettings>>("settings");
-		if (s) store.settings = { ...structuredClone(DEFAULT_SETTINGS), ...s, game: { ...NORMAL, ...(s.game ?? {}) } };
+		// Settings from older versions that no longer exist are dropped.
+		const known = Object.fromEntries(Object.entries(s ?? {}).filter(([k]) => k in DEFAULT_SETTINGS));
+		if (s) store.settings = { ...structuredClone(DEFAULT_SETTINGS), ...known, game: { ...NORMAL, ...(s.game ?? {}) } };
 	} catch (e) {
 		console.error("settings load failed", e);
 	}

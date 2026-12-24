@@ -58,7 +58,7 @@ test("quick start plays a Zetamac-style game, saves it, and shows it in history"
 	await expect(page.locator("#app")).toContainText("Normal · 120 s");
 });
 
-test("wrong answers turn red, count as errors, and reveal after two tries", async ({ page }) => {
+test("wrong answers turn red and count as errors, and the answer is never shown", async ({ page }) => {
 	await page.getByRole("button", { name: "Start" }).first().click();
 	const text = (await page.locator(".g-problem").textContent())!;
 	const ans = solve(text);
@@ -67,8 +67,12 @@ test("wrong answers turn red, count as errors, and reveal after two tries", asyn
 	await input.pressSequentially(wrong1.padStart(String(ans).length, "1"));
 	await expect(input).toHaveClass(/wrong/);
 	await input.fill("");
-	await input.pressSequentially(String(ans + 2).padStart(String(ans).length, "1"));
-	await expect(page.locator(".g-hint")).toHaveText(`Answer: ${ans}`);
+	for (const off of [2, 3, 4]) {
+		await input.fill("");
+		await input.pressSequentially(String(ans + off).padStart(String(ans).length, "1"));
+		await expect(input).toHaveClass(/wrong/);
+	}
+	await expect(page.locator(".g-hint")).toHaveText("");
 	await input.fill("");
 	await input.pressSequentially(String(ans));
 	await expect(page.locator(".g-score")).toHaveText("Score: 1");
@@ -77,6 +81,8 @@ test("wrong answers turn red, count as errors, and reveal after two tries", asyn
 	await expect(page.locator("#overlay")).toContainText("With errors");
 	await page.locator("#overlay summary").click();
 	await expect(page.locator("#overlay table")).toContainText(text);
+	await page.goto("/#/settings");
+	await expect(page.getByLabel(/Show the answer/)).toHaveCount(0);
 });
 
 test("countdown ends the game on time with a custom duration", async ({ page }) => {

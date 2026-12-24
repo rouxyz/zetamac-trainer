@@ -129,7 +129,6 @@ export function startGame(config: GameConfig): void {
 		next,
 		now: () => performance.now(),
 		wall: () => Date.now(),
-		revealAfter: store.settings.revealAfter,
 	});
 	current = { game, config, sampler, raf: 0 };
 	game.start();
@@ -205,8 +204,7 @@ function onInput(): void {
 		if (store.settings.highlightWrong) input.classList.add("wrong");
 		const q = c.game.question;
 		const step = c.sampler && store.settings.methodHints && q ? firstStep(q.op, q.a, q.b) : null;
-		if (res.reveal) $(".g-hint").textContent = `Answer: ${q?.answer}`;
-		else if (step) $(".g-hint").textContent = `Try ${step}`;
+		if (step) $(".g-hint").textContent = `Try ${step}`;
 	} else if (res.kind === "pending") {
 		input.classList.remove("wrong");
 	}

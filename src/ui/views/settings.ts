@@ -47,7 +47,6 @@ export function renderSettings(root: HTMLElement): void {
 		),
 		h("h2", null, "During a game"),
 		toggle("Highlight wrong answers in red", st.highlightWrong, (v) => void set(() => (st.highlightWrong = v))),
-		toggle("Show the answer after 2 wrong tries", st.revealAfter > 0, (v) => void set(() => (st.revealAfter = v ? 2 : 0))),
 		toggle("Pace bar in coach sessions", st.paceBar, (v) => void set(() => (st.paceBar = v))),
 		toggle("Show a first step after a mistake (training only)", st.methodHints, (v) => void set(() => (st.methodHints = v))),
 		h("p", { class: "small muted" }, "Answers are checked as you type, like Zetamac: a correct answer moves on instantly, so the keypad never needs a return key."),

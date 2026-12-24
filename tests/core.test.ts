@@ -176,7 +176,6 @@ describe("game engine", () => {
 			]),
 			now: c.now,
 			wall: c.wall,
-			revealAfter: 2,
 		});
 		g.start();
 		g.markVisible();
@@ -200,15 +199,14 @@ describe("game engine", () => {
 			next: fixedSource([[40, 5]]),
 			now: c.now,
 			wall: c.wall,
-			revealAfter: 2,
 		});
 		g.start();
 		g.markVisible();
 		expect(g.input("4").kind).toBe("pending");
-		expect(g.input("46")).toEqual({ kind: "wrong", reveal: false });
+		expect(g.input("46")).toEqual({ kind: "wrong" });
 		expect(g.input("460").kind).toBe("wrong"); // same mistake extended
 		expect(g.input("4").kind).toBe("pending");
-		expect(g.input("47")).toEqual({ kind: "wrong", reveal: true });
+		expect(g.input("47")).toEqual({ kind: "wrong" });
 		expect(g.input("4").kind).toBe("pending");
 		expect(g.input("45").kind).toBe("correct");
 		const r = g.records[0];
@@ -229,7 +227,6 @@ describe("game engine", () => {
 			next: () => makeQuestion("sub", 5, 17),
 			now: c.now,
 			wall: c.wall,
-			revealAfter: 0,
 		});
 		g.start();
 		expect(g.input("12").kind).toBe("pending");
@@ -247,7 +244,6 @@ describe("game engine", () => {
 			next: fixedSource([[1, 1]]),
 			now: c.now,
 			wall: c.wall,
-			revealAfter: 0,
 		});
 		g.start();
 		expect(g.secondsLeft()).toBe(120);
@@ -273,7 +269,6 @@ describe("game engine", () => {
 			next: fixedSource([[2, 2]]),
 			now: c.now,
 			wall: c.wall,
-			revealAfter: 0,
 		});
 		g.start();
 		g.markVisible();
@@ -305,7 +300,6 @@ describe("game engine", () => {
 			next: fixedSource([[2, 2]]),
 			now: c.now,
 			wall: c.wall,
-			revealAfter: 0,
 		});
 		g.start();
 		g.markVisible();
@@ -329,7 +323,6 @@ describe("game engine", () => {
 			next: fixedSource([[20, 22]]),
 			now: c.now,
 			wall: c.wall,
-			revealAfter: 0,
 		});
 		g.start();
 		g.markVisible();
@@ -356,7 +349,6 @@ describe("game engine", () => {
 			next: fixedSource([[40, 5]]),
 			now: c.now,
 			wall: c.wall,
-			revealAfter: 0,
 		});
 		g.start();
 		g.input("46");

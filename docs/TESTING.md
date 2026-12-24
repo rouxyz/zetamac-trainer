@@ -33,7 +33,7 @@
 
 **End-to-end tests: `e2e/`, Playwright, Chromium with iPhone 15 Pro emulation.** They cover:
 - a quick-start game: the input is focused, answers auto-advance, it saves, appears in History and survives a reload;
-- wrong-answer highlight and reveal;
+- wrong-answer highlight, and that a game never shows the answer;
 - a custom 5-second countdown ending the game;
 - the ± key for negative answers, which also keeps focus;
 - **offline:** the service worker takes control, then a reload and a full game while offline;
