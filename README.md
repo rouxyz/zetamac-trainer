@@ -46,15 +46,21 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 
 **Data:** JSON export/import (merge or replace) with validation, reset statistics, reset app.
 
-## iPhone installation
+## Add to the Home Screen
+
+On a phone, the app brings up a short guide with the steps for the browser you are in. Settings → Add to Home Screen always has it too.
+
+- **Android:** tap **⋮** → **Add to Home screen** → **Install** in Chrome. When the browser allows it, the guide has a button that does it in one tap.
+- **Inside another app** (X, Instagram, TikTok and so on) the guide explains how to open the page in the real browser first.
+
+### iPhone
 
 1. Open the site in **Safari** (once it is deployed: see below).
-2. Tap **Share** → **Add to Home Screen** → **Add**.
+2. Tap **•••** by the address bar, then **Share** (on older versions, **Share** is already there) → **Add to Home Screen** → **Add**. Leave **Open as Web App** on.
 3. Open **Zetadrill** from the Home Screen. It runs full-screen and works offline from then on.
 
 Good to know:
-- **Separate data.** iOS keeps the Home Screen app's data separate from Safari's. Games played in a Safari tab do not appear in the installed app. To move them, use Settings → Export JSON in one and Import in the other.
-- **Install prompt.** iOS has no install prompt API, so the app shows these steps in Settings instead.
+- **Separate data.** iOS keeps the Home Screen app's data separate from Safari's. Games played in a Safari tab do not appear in the installed app. To move them, make an account in the browser and log in to it in the app, or use Settings → Export JSON in one and Import in the other.
 
 ## Offline behaviour and limits
 

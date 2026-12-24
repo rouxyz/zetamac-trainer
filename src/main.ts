@@ -3,6 +3,7 @@
 import "./ui/style.css";
 import { kvGet } from "./data/db";
 import { h, mount, toast } from "./ui/dom";
+import { offerInstall } from "./ui/install";
 import { isPlaying, recoverDraft, setFinishHandler } from "./ui/play";
 import { showResults } from "./ui/results";
 import { startAccount } from "./account/account";
@@ -85,6 +86,7 @@ async function route(): Promise<void> {
 				break;
 			default:
 				await renderHome(root);
+				if (seq === routeSeq) offerInstall((await data()).sessions.length);
 		}
 	} catch (e) {
 		console.error(e);

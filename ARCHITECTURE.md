@@ -113,6 +113,8 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 **Precaching.** At build time `vite.config.ts` lists every emitted file plus the icons and manifest. It writes them into `sw.js`, with a version derived from a content hash.
 
+**Home Screen guide.** `ui/install.ts` picks the steps from the browser's user agent and brings them up on the home page, for phones only: once, once more a week after "Not now", and never over a game or in the installed app. It remembers this in `localStorage` (`zd-install`). Where the browser offers one-tap installing (`beforeinstallprompt`, Android), a button replaces the steps.
+
 **Install.** The worker precaches everything. When activated, it deletes old `zetadrill-*` caches.
 
 **Fetch:**

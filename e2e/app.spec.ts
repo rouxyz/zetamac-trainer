@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { devices, expect, type Page, test } from "@playwright/test";
 import { makeBackup } from "../src/data/backup";
 import { baseline, simulate } from "../tests/sim";
 
@@ -31,7 +31,7 @@ async function answer(page: Page, n: number): Promise<void> {
 test.beforeEach(async ({ page }) => {
 	await page.goto("/");
 	await page.evaluate(async () => {
-		localStorage.clear();
+		localStorage.removeItem("zd-theme");
 		await new Promise<void>((res) => {
 			const r = indexedDB.deleteDatabase("zetadrill");
 			r.onsuccess = r.onerror = r.onblocked = () => res();
@@ -562,4 +562,92 @@ test("the app says it is a beta and where to report problems", async ({ page }) 
 	await page.goto("/#/settings");
 	await expect(page.locator("#app")).toContainText(/Version [\d.]+ beta/);
 	await expect(page.getByRole("link", { name: "Report a problem" })).toHaveAttribute("href", /github\.com\/rouxyz\/zetamac-trainer\/issues$/);
+});
+
+test.describe("Add to Home Screen tutorial", () => {
+	const DAY = 86_400_000;
+	const fresh = { storageState: { cookies: [], origins: [] } };
+	const sheet = (page: Page) => page.getByRole("dialog");
+	const saved = (page: Page) => page.evaluate(() => localStorage.getItem("zd-install"));
+
+	test("comes up on an iPhone, never over a game, once more a week later, and then stays away", async ({ browser }, info) => {
+		const page = await (await browser.newContext({ ...info.project.use, ...fresh })).newPage();
+		await page.goto("/");
+		// Straight into a game: it waits.
+		await page.getByRole("button", { name: "Start" }).first().click();
+		await answer(page, 2);
+		await page.waitForTimeout(1200);
+		await expect(sheet(page)).toHaveCount(0);
+		await page.getByRole("button", { name: "End game" }).click();
+		await page.getByRole("button", { name: "Done" }).click();
+		await expect(sheet(page)).toContainText("Add Zetadrill to your Home Screen");
+		await expect(sheet(page).locator("li")).toHaveCount(3);
+		await expect(sheet(page)).toContainText("Open as Web App");
+		// The app starts empty on iPhone, so it says how to bring the game along.
+		await expect(sheet(page)).toContainText("To bring your game, make an account");
+		await sheet(page).getByRole("button", { name: "Not now" }).click();
+		await expect(sheet(page)).toHaveCount(0);
+		await page.reload();
+		await page.waitForTimeout(1200);
+		await expect(sheet(page)).toHaveCount(0);
+
+		await page.evaluate((t) => localStorage.setItem("zd-install", String(t)), Date.now() - 8 * DAY);
+		await page.reload();
+		await sheet(page).getByRole("button", { name: "Not now" }).click();
+		await expect.poll(() => saved(page)).toBe("done");
+		// Still there when wanted.
+		await page.goto("/#/settings");
+		await expect(page.locator("#app")).toContainText("Open as Web App");
+		await page.context().close();
+	});
+
+	test("Android gets its own steps, and one tap when the browser offers it", async ({ browser }) => {
+		const { defaultBrowserType: _, ...pixel } = devices["Pixel 7"];
+		const page = await (await browser.newContext({ ...pixel, ...fresh, baseURL: "http://localhost:4173" })).newPage();
+		await page.goto("/");
+		await expect(sheet(page)).toContainText("Install and create shortcut");
+		await expect(sheet(page)).not.toContainText("separate");
+		await page.evaluate(() => {
+			const e = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: async () => void ((window as any).asked = true), userChoice: Promise.resolve({ outcome: "accepted" }) });
+			window.dispatchEvent(e);
+		});
+		await expect(sheet(page).getByRole("button", { name: "Got it" })).toHaveCount(0);
+		await sheet(page).getByRole("button", { name: "Add to Home Screen" }).click();
+		await expect(sheet(page)).toHaveCount(0);
+		expect(await page.evaluate(() => (window as any).asked)).toBe(true);
+		expect(await saved(page)).toBe("done");
+
+		// Added from the browser's own menu while the steps are open.
+		await page.evaluate(() => localStorage.removeItem("zd-install"));
+		await page.reload();
+		await expect(sheet(page)).toBeVisible();
+		await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+		await expect(sheet(page)).toHaveCount(0);
+		expect(await saved(page)).toBe("done");
+		await page.context().close();
+	});
+
+	test("inside another app it points to the real browser; on a computer or once installed it stays away", async ({ browser }, info) => {
+		const open = async (o: object, installed = false) => {
+			const page = await (await browser.newContext({ ...info.project.use, ...fresh, ...o })).newPage();
+			if (installed) await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
+			await page.goto("/");
+			return page;
+		};
+		const [inApp, computer, app] = await Promise.all([
+			open({ userAgent: `${info.project.use.userAgent!.replace(/ Version.*/, "")} Mobile/15E148 Twitter for iPhone/11.40` }),
+			open({ userAgent: devices["Desktop Chrome"].userAgent, isMobile: false }),
+			open({}, true),
+		]);
+		await expect(sheet(inApp)).toContainText("Open in Safari");
+		await expect(sheet(inApp).getByRole("button", { name: "Copy link" })).toBeVisible();
+		await computer.waitForTimeout(1200);
+		for (const page of [computer, app]) {
+			await expect(sheet(page)).toHaveCount(0);
+			await page.goto("/#/settings");
+		}
+		await expect(computer.getByText("On Android")).toBeVisible();
+		await expect(app.locator("#app")).toContainText("running as an app");
+		for (const page of [inApp, computer, app]) await page.context().close();
+	});
 });

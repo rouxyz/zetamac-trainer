@@ -6,6 +6,7 @@ import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, kvAll } fro
 import { makeBackup, parseBackup } from "../../data/backup";
 import { chips, h, mount, toast } from "../dom";
 import { APP_VERSION, type Challenge, data, DEFAULT_SETTINGS, invalidate, IS_BETA, loadSettings, saveSettings, store, type Theme } from "../store";
+import { installSection } from "../install";
 import { accountLine } from "./account";
 import { setShareLevel, shareableGames, shareIfDue, shareLevel, type ShareLevel } from "../../account/share";
 import { describeGame, describeStats, sharedStats } from "../../engine/share";
@@ -24,7 +25,6 @@ export function renderSettings(root: HTMLElement): void {
 	};
 	const storageInfo = h("p", { class: "small muted" }, "Checking storage…");
 	void describeStorage().then((t) => (storageInfo.textContent = t));
-	const standalone = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
 	mount(
 		root,
@@ -113,16 +113,8 @@ export function renderSettings(root: HTMLElement): void {
 				"Reset app",
 			),
 		),
-		h("h2", null, "Install on iPhone"),
-		standalone
-			? h("p", { class: "small muted" }, "Running as a Home Screen app.")
-			: h(
-					"ol",
-					{ class: "small", style: "padding-left:18px;line-height:1.6" },
-					h("li", null, "Open this page in Safari."),
-					h("li", null, "Tap the Share button, then “Add to Home Screen”."),
-					h("li", null, "Open Zetadrill from the Home Screen. It works offline from then on."),
-				),
+		h("h2", null, "Add to Home Screen"),
+		installSection(),
 		h("h2", null, "About"),
 		h("p", { class: "small muted" }, `Version ${APP_VERSION.replace("-beta", " beta")}. Inspired by Zetamac; independent and not affiliated with it.`),
 		IS_BETA ? h("p", { class: "small muted" }, "This is a beta: things may change or go wrong, so export a backup now and then.") : null,
