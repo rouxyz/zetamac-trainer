@@ -4,7 +4,7 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
-**Unit tests: `tests/`, Vitest, 79 tests.**
+**Unit tests: `tests/`, Vitest, 75 tests.**
 
 | File | Covers |
 |---|---|
@@ -25,7 +25,6 @@
 | | **Problem book** scheduling. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work. |
 | | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
 | `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
-| `reminder.test.ts` | **Scrolling reminder:** local dates, what counts as drilled today, and the exact link sent to Shortcuts. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected; skill tags are recomputed. |
 
@@ -40,8 +39,7 @@
 - every tab rendering without errors;
 - the Progress page, and the forecast moving with the planned days per week;
 - a coach session: pace bar, first step after a miss, the miss coming back, and the report;
-- standard games showing none of that help;
-- the scrolling reminder: off by default, offered once after the day's drill, and gone once used.
+- standard games showing none of that help.
 
 **Not covered by automation:** real WebKit and iOS behaviour. That means the system keyboard, Home Screen install, iOS storage policy and suspension. Use the checklist below.
 
@@ -63,11 +61,6 @@ Record the date, iOS version and result for each item.
 **Coach sessions:**
 - [ ] The pace bar drains smoothly under the answer box and does not push the layout around.
 - [ ] After a miss, the "Try …" line is readable above the keypad.
-
-**Scrolling reminder** (cannot be automated: it needs the Shortcuts app):
-- [ ] From the Home Screen app, "Send a test" opens Shortcuts, runs **Zetadrill Done** and creates `zetadrill.txt`.
-- [ ] Opening TikTok or X then shows the notification and starts a 10-minute timer.
-- [ ] After a drill, "Switch off today's alarm" runs the shortcut, and opening TikTok does nothing until the next day.
 
 **Interruptions:**
 - [ ] Mid-game, switch apps for 10 s and return: the game shows Paused, the timer did not run, and a tap resumes with the keyboard.

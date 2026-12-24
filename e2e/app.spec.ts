@@ -259,35 +259,3 @@ test("standard games stay plain Zetamac: no pace bar and no method hints", async
 	await expect(page.locator(".g-input")).toHaveClass(/wrong/);
 	await expect(page.locator(".g-hint")).toHaveText("");
 });
-
-test("scrolling reminder: off by default, set up in Settings, offered once after the day's drill", async ({ page }) => {
-	const off = page.getByRole("link", { name: "Switch off today's alarm" });
-	const playFiveSeconds = async () => {
-		await page.goto("/#/play");
-		await page.getByLabel("Custom duration in seconds").fill("5");
-		await page.getByLabel("Custom duration in seconds").dispatchEvent("change");
-		await page.getByRole("button", { name: "Start" }).first().click();
-		await answer(page, 16);
-		await expect(page.locator("#overlay")).toContainText("Suggested next", { timeout: 9000 });
-	};
-	await playFiveSeconds();
-	await expect(off).toHaveCount(0);
-	await page.getByRole("button", { name: "Done" }).click();
-	await page.goto("/#/settings");
-	await page.getByRole("link", { name: /Alarm when you open X or TikTok/ }).click();
-	await page.getByRole("button", { name: "One finished game" }).click();
-	await expect(page.getByRole("button", { name: "One finished game" })).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByRole("link", { name: "Send a test" })).toHaveAttribute("href", /^shortcuts:\/\/run-shortcut\?name=Zetadrill%20Done&input=text&text=test$/);
-	// Survives a reload, and the drill already done today counts.
-	await page.reload();
-	await expect(page.getByRole("button", { name: "One finished game" })).toHaveAttribute("aria-pressed", "true");
-	await page.goto("/#/home");
-	await expect(off).toHaveAttribute("href", /text=\d{4}-\d{2}-\d{2}$/);
-	// Chromium has no Shortcuts app, so stop the navigation but keep the app's own handler.
-	await off.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
-	await off.click();
-	await expect(off).toHaveCount(0);
-	await page.reload();
-	await expect(page.locator("#app")).toContainText("Next session");
-	await expect(off).toHaveCount(0);
-});
