@@ -9,6 +9,7 @@ import { h, mount } from "../dom";
 import { planConfig, standardConfig, startGame } from "../play";
 import { data, nextPlan, store } from "../store";
 import { settingsLabel } from "./common";
+import { reminderButton } from "./reminder";
 import { compareRow, TRACK_TEXT, weekLine } from "./progress";
 
 const DAY = 86_400_000;
@@ -74,6 +75,7 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 	const t = d.coach.trajectory;
 	mount(
 		rec,
+		reminderButton(d),
 		dayNote(d.coach),
 		h("h3", null, plan.title),
 		h("p", { class: "muted small" }, plan.reasons[0] ?? ""),

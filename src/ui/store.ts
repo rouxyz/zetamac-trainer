@@ -3,6 +3,7 @@
 // whenever data changes, so every view sees the same, current numbers.
 
 import { NORMAL } from "../core/generate";
+import type { ReminderRule } from "../core/reminder";
 import type { GameSettings, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
 import { allQuestions, allSessions, kvGet, kvSet } from "../data/db";
 import { buildCoach, type Coach, recommend } from "../engine/coach";
@@ -25,6 +26,8 @@ export interface AppSettings {
 	paceBar: boolean;
 	/** After a miss in training, show the first step of a quick method. */
 	methodHints: boolean;
+	/** Scrolling reminder: what counts as drilled, or off. */
+	reminder: ReminderRule;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -37,6 +40,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	daysPerWeek: 5,
 	paceBar: true,
 	methodHints: true,
+	reminder: "off",
 };
 
 export const APP_VERSION = __APP_VERSION__;

@@ -7,6 +7,7 @@ import { h, mount } from "./dom";
 import { type Finished, planConfig, startGame } from "./play";
 import { data, nextPlan, store } from "./store";
 import { dayNote } from "./views/home";
+import { reminderButton } from "./views/reminder";
 import { questionTable } from "./views/common";
 
 export function showResults(f: Finished, onClose: () => void): void {
@@ -90,6 +91,7 @@ export function showResults(f: Finished, onClose: () => void): void {
 		store.plan = next;
 		mount(
 			report,
+			reminderButton(d),
 			h("h2", null, "Report"),
 			h(
 				"ul",

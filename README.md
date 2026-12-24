@@ -32,6 +32,8 @@ A mental arithmetic trainer inspired by Zetamac.
 - **Speed**, **Accuracy** (untimed) and **Mixed**.
 - **Benchmark:** fixed rules, comparable over time.
 
+**Scrolling reminder (iPhone):** open X or TikTok before drilling and a 10-minute timer starts. Set up once with the Shortcuts app: Settings → Scrolling reminder has the steps.
+
 **Analytics:**
 - Overview, scores (best, daily, 7-day, 30-day and all-time averages, distribution, progression).
 - Response times: median, mean, percentiles, distribution, by operation, by difficulty, weekly trend, accuracy vs speed.

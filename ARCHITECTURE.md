@@ -12,6 +12,7 @@ src/
     buckets.ts           the 30 problem types of a Normal game, with exact shares and generators
     methods.ts           quick methods, and the first step for one exact problem
     game.ts              the game state machine (clock injected)
+    reminder.ts          when today counts as drilled, and the link that tells the iPhone
     stats.ts             median/quantiles, Wilson interval, OLS
   engine/                adaptive engine, unit tested, no DOM (see ADAPTIVE_ENGINE.md)
     rating.ts            SRT score, expected score, Elo update
@@ -33,7 +34,7 @@ src/
     store.ts             settings + cached history/profile, invalidated on every write
     charts.ts            SVG line/bar/scatter and the trajectory chart, with tooltips and table views
     sw-client.ts         service-worker registration and update prompt
-    views/               home, progress, play setup, train, stats (lazy chunk), history, settings
+    views/               home, progress, reminder, play setup, train, stats (lazy chunk), history, settings
   main.ts                boot, tab bar, hash router
 sw.template.js           service worker; vite.config.ts injects the precache list + version
 tests/                   Vitest: core, engine (with a simulated player), data (fake-indexeddb)
@@ -78,6 +79,15 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - **Keeping focus.** Any tap on the game screen re-focuses the field inside that tap. `touchmove` is cancelled, and the body is `position: fixed` during play.
 - **Keyboard layout.** The game layer's height and top follow `visualViewport`, so the problem stays centred in the area above the keyboard.
 - **No zoom.** The input font is at least 16 px.
+
+## Scrolling reminder
+
+A web app cannot see which other apps are open, and iOS gives it no way to schedule an alert without a push server. The iPhone's own Shortcuts app can do both, so the work is split:
+
+- **The phone** runs a shortcut when X or TikTok opens. It compares a small text file with today's date and starts a timer if they differ. A timer, not a "wait" step, because Shortcuts stops counting waits after a few minutes in the background.
+- **Zetadrill** writes that file, by opening `shortcuts://run-shortcut?name=Zetadrill Done&input=text&text=<yyyy-MM-dd>`. It has to be a link the user taps.
+
+Nothing goes online, so the app still has no backend. The setup steps are in the app because iOS only imports shortcuts that were signed on an Apple device.
 
 ## Offline and updates
 

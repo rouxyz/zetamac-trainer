@@ -49,6 +49,8 @@ export function renderSettings(root: HTMLElement): void {
 			(v) => void set(() => (st.challenge = v)),
 		),
 		h("p", { class: "small muted" }, "Shifts the pace target in coach sessions, and how hard questions are in the sessions you pick yourself. Hard means a tighter pace and harder questions."),
+		h("h2", null, "Scrolling reminder"),
+		h("a", { class: "item", href: "#/reminder" }, h("span", null, "Alarm when you open X or TikTok before drilling"), h("span", { class: "muted" }, st.reminder === "off" ? "Off ›" : "On ›")),
 		h("h2", null, "Your data"),
 		h("p", { class: "small muted" }, "Everything stays on this device. Nothing is sent anywhere. Export regularly: it is your backup, and the way to move data between Safari and the Home Screen app (iOS keeps their storage separate)."),
 		h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: exportData }, "Export JSON"), importButton(false, redraw), importButton(true, redraw)),

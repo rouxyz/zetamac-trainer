@@ -11,6 +11,7 @@ import { renderHistory } from "./ui/views/history";
 import { renderHome } from "./ui/views/home";
 import { renderPlay } from "./ui/views/playSetup";
 import { renderProgress } from "./ui/views/progress";
+import { renderReminder } from "./ui/views/reminder";
 import { renderSettings } from "./ui/views/settings";
 import { renderTrain } from "./ui/views/train";
 
@@ -53,7 +54,7 @@ async function route(): Promise<void> {
 	// moved on write into a detached element instead of over the new view.
 	const root = h("div");
 	document.getElementById("app")!.replaceChildren(root);
-	renderTabs(view === "progress" ? "home" : view);
+	renderTabs(view === "progress" ? "home" : view === "reminder" ? "settings" : view);
 	window.scrollTo(0, 0);
 	try {
 		switch (view) {
@@ -74,6 +75,9 @@ async function route(): Promise<void> {
 				break;
 			case "history":
 				await renderHistory(root, sub);
+				break;
+			case "reminder":
+				renderReminder(root);
 				break;
 			case "settings":
 				renderSettings(root);
