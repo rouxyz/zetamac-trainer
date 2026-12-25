@@ -23,7 +23,8 @@ async function newcomer(browser: Browser, use: object): Promise<Page> {
 async function answer(page: Page, n: number, ms: number, slip = false): Promise<void> {
 	for (let i = 0; i < n; i++) {
 		const [a, op, b] = (await page.locator(".g-problem").textContent())!.trim().split(" ");
-		await page.clock.runFor(ms);
+		await page.clock.runFor(100); // the question is painted; then skip ahead, as WebKit is slow to draw every frame
+		await page.clock.fastForward(ms - 100);
 		if (slip) for (const wrong of ["99999", ""]) await page.locator(".g-input").fill(wrong);
 		await page.locator(".g-input").fill(String(op === "+" ? +a + +b : op === "-" ? +a - +b : op === "×" ? +a * +b : +a / +b));
 	}
@@ -39,7 +40,7 @@ test("a newcomer is one tap from a 30-second game, and nothing gets in the way f
 	await expect(page.locator(".g-input")).toBeFocused();
 	await expect(page.locator(".g-time")).toHaveText("Time: 30");
 	await answer(page, 6, 3000);
-	await page.clock.runFor(13_000);
+	await page.clock.fastForward(13_000);
 
 	// It ended by itself, so it counts, and it says something about this game.
 	await expect(results(page).locator(".hero")).toHaveText("6");
@@ -51,7 +52,7 @@ test("a newcomer is one tap from a 30-second game, and nothing gets in the way f
 	await expect(results(page)).toContainText("With errors");
 	await results(page).getByRole("button", { name: "Play again" }).tap();
 	await answer(page, 4, 3000);
-	await page.clock.runFor(19_000);
+	await page.clock.fastForward(19_000);
 	await expect(results(page)).toContainText("Your best so far is 6.");
 	await page.context().close();
 });
@@ -60,7 +61,7 @@ test("the next day the score to beat is there, and the full game brings back the
 	const page = await newcomer(browser, info.project.use);
 	await short(page).tap();
 	await answer(page, 5, 3000, true); // five, as a problem without a quicker first step is not brought back
-	await page.clock.runFor(16_000);
+	await page.clock.fastForward(16_000);
 	await expect(results(page)).toContainText("Saved.");
 	await expect(results(page)).toContainText(/Worth a second look.*wrong first/);
 	await page.clock.setSystemTime(new Date(START.getTime() + DAY));
@@ -75,7 +76,7 @@ test("the next day the score to beat is there, and the full game brings back the
 	await page.getByRole("button", { name: "Start" }).first().tap();
 	await expect(page.locator(".g-time")).toHaveText("Time: 120");
 	await answer(page, 20, 3000);
-	await page.clock.runFor(61_000);
+	await page.clock.fastForward(61_000);
 	await expect(results(page)).toContainText("Your first score."); // the first of this kind
 	await page.getByRole("button", { name: "Done" }).tap();
 	await expect(short(page)).toHaveCount(0);
@@ -98,12 +99,12 @@ test("leaving the full game early offers the short one", async ({ browser }, inf
 test("someone who is stuck is offered smaller numbers", async ({ browser }, info) => {
 	const page = await newcomer(browser, info.project.use);
 	await short(page).tap();
-	await page.clock.runFor(31_000);
+	await page.clock.fastForward(31_000);
 	await expect(results(page)).toContainText("Nothing answered, so nothing was saved.");
 	await results(page).getByRole("button", { name: "Try smaller numbers" }).tap();
 	await expect(page.locator(".g-time")).toHaveText("Time: 30");
 	await answer(page, 8, 2000);
-	await page.clock.runFor(15_000);
+	await page.clock.fastForward(15_000);
 	await expect(results(page)).toContainText("Easy · 30 s");
 	await page.getByRole("button", { name: "Done" }).tap();
 	// Next time it offers the same again, and the full game is still the real one.
@@ -119,7 +120,7 @@ test("inside another app: playable at once on a short screen, then told how not 
 	await expect(sheet(page)).toHaveCount(0);
 	await short(page).tap();
 	await answer(page, 5, 3000);
-	await page.clock.runFor(16_000);
+	await page.clock.fastForward(16_000);
 	await expect(results(page)).toContainText("the app you are in may not keep your games");
 	const how = results(page).getByRole("button", { name: "Open Zetadrill in Safari instead" });
 	await expect(how).toBeInViewport({ ratio: 1 });
