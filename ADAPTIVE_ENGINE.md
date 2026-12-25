@@ -199,35 +199,96 @@ Every Normal-range problem you miss or are clearly slow on is kept. It can retur
 
 ### 6.5 What the simulations say
 
-`tests/learner.ts` is a simulated learner and `npm run simulate` compares ways of practising on many of them. **It cannot show what happens to real people.** It shows what would follow *if* the assumptions held, and which of them the answer hangs on.
+**Does the coach beat plain Normal games? Nobody knows yet.** In simulation it depends on assumptions that nobody has measured: mainly how often people find a quicker method by themselves, how much a method the app shows them helps, and whether practising against the pace bar teaches more than practising without it. **Where the coach's extras are assumed to do nothing special, the coach is behind.**
 
-**What is compared.** The learner's true average Normal score the day after four weeks of practice, for the same practice minutes, on the same learners. The rules for calling a result were fixed before the coach was compared with anything; they are at the top of `scripts/compare-coach.ts`.
+Difference in the true Normal score after four weeks, coach minus plain games, for the same practice minutes:
 
-**What is assumed.** Each learner draws a value for every row from the whole range. The sources give at most a direction; **every size is a guess**, which is why the ranges are wide.
+| What is assumed | Points (95% interval) | Median | Coach ahead for |
+|---|---|---|---|
+| **Neutral:** re-tests, pace bar and methods do nothing special | **−0.72** (−0.81 to −0.64) | −0.49 | 9% of 300 learners |
+| Helpful: all of them work | +6.22 (+5.71 to +6.73) | +4.98 | 100% of 300 |
+| Harmful: all of them harm | −3.56 (−3.89 to −3.23) | −2.58 | 0% of 300 |
+| Varied: each drawn from the ranges below | +0.84 (+0.67 to +1.01) | +0.56 | 64% of 1,000 |
 
-| Assumption | Range | Why |
+- **By the rules fixed in advance the result is "it depends".** The varied average only reflects which ranges were chosen, and they lean towards the coach: a shown method can help but never harm, and hardly anyone finds one alone.
+- For scale, four weeks of plain games brought 9.8 points for the middle learner (14.6 on average, pulled up by a few very fast ones). A single game varies by 4 to 5 points.
+
+**Where the answer flips.** With everything else varied, the coach falls behind plain games when:
+
+| Assumption | Coach behind when |
+|---|---|
+| Speed gained from a shown method | below about 7% |
+| Chance that one shown first step changes the method | below about 2% |
+| What an answer against the pace bar teaches | below about 0.9 of a normal answer |
+| What a re-test teaches | below about half of a new problem |
+| Chance of finding a better method alone (added later) | above about 1 in 200 answers |
+
+The last row and the next table were **added after the planned results and a first review.** They use 150 of the same learners, so each figure is good to about ±0.4.
+
+| One thing changed (added later) | Coach minus plain |
+|---|---|
+| As planned: 1 answer in 1,000 finds a better method alone | +0.96 (+0.51 to +1.40) |
+| 0.3 in 1,000 | +1.21 (+0.74 to +1.68) |
+| 3 in 1,000 | +0.37 (−0.03 to +0.77) |
+| 10 in 1,000 | −0.41 (−0.74 to −0.09) |
+| 30 in 1,000 | −0.59 (−0.93 to −0.25) |
+| The shown methods change nothing | −0.53 (−0.84 to −0.23) |
+| The shown methods are 10% slower than their own way | −2.02 (−2.38 to −1.65) |
+| Answers at full hurry teach 30% less | −0.08 (−0.48 to +0.32) |
+
+**What each part does,** as the coach without it minus the coach as it is. Below zero means the part helps:
+
+| Taken out | Neutral world (100 learners) | Varied (400 learners) |
 |---|---|---|
-| What a re-test teaches, against a new problem | ¼ to 4 times | More: recalling something missed, with feedback, is strong practice (Rowland, A4; Rawson & Dunlosky, A12). Less: 4 to 6 questions later is about 15 seconds, and short gaps teach little (Cepeda, A5). All of that is verbal material. |
-| What an answer against the pace bar teaches | ⅔ to 1½ times | More: speeded practice built fluency better (Fuchs, A10; Jazbutis, A12, only with practice every day or two, so the benefit is limited to that). Less: untimed practice carried over better to related facts (Jazbutis). A Normal game is timed already, so "no difference" is just as plausible. |
-| Hurrying for the pace bar | none to 10% quicker with twice the errors | People trade accuracy for speed (Heitz, A9). |
-| What an answer teaches after a wrong first try | −½ to 1½ | Below 0: the mistake is what gets learned (Siegler, A1). Above 1: a corrected mistake teaches more (Rowland, A4). Applies to plain games too. |
-| Speed gained from a better method | 0 to 30% per type | Learning curves jump when a method changes (Donner & Hardy, A12). |
-| Slowdown at first with a new method | 0 to 40%, fading over 30 answers | Guess. |
-| Chance that one shown first step changes the method | 1 to 30% | Guess. Half the types have nothing to gain, and 1 answer in 1,000 finds the method without help, in plain games too. |
-| Speed gained by knowing one exact × or ÷ problem | 0 to 50% | Gains are largely problem-specific (Delazer, A1). It fades unless the problem returns on later days, with a half-life that doubles each time (Settles & Meeder, A5). |
-| Answers of one type a day before returns fade | 15 to 150 | Practice within a day pays less and less (Schutte, A12). |
-| Benefit reaching each related type | 0 to 25% | Transfer is poor but not zero (Rickard, A1). |
-| Practice benefit fading per day | 0 to 2% | Guess; see the limitation in A5. |
-| How much faster narrow × and ÷ types improve | 1 to 4 times | Smaller pools of problems (§6.2). |
+| Methods | +0.24 (+0.17 to +0.30) | −0.99 (−1.16 to −0.82) |
+| Re-tests | +0.03 (−0.03 to +0.09) | −0.27 (−0.43 to −0.12) |
+| Pace bar | 0 | −0.20 (−0.39 to −0.01) |
+| Problem book | +0.19 (+0.10 to +0.29) | +0.26 (+0.17 to +0.35) |
+| Targeting | +0.45 (+0.32 to +0.58) | +0.34 (+0.25 to +0.43) |
+| Half the targeting | +0.20 (+0.11 to +0.28) | +0.18 (+0.09 to +0.27) |
+| Targeting and problem book (added later) | +0.59 (+0.44 to +0.75) | +0.61 (+0.50 to +0.71) |
 
-Fixed guesses: a problem repeated within a session is 25% quicker with half the errors; without a clock people are 25% slower with 30% fewer errors; reading a first step takes half a second. Learners start between 15 and 65 (median 34), practise 5, 10 or 15 minutes on 3, 5 or 7 days a week, and learn at a speed set so that plain Normal games give about 12 points in four weeks at 10 minutes on weekdays, in line with what people report (A12).
+- **Targeting and the problem book cost a little** instead of helping. They ask slower problems, so there are fewer answers in the same time. Types picked at random do as well as the coach's choice (−0.04, −0.14 to +0.07).
+- **Hurrying helps the coach here,** although it brings more errors: +0.47 (+0.04 to +0.90) from no hurry to full. Quicker answers mean more of them, and each is assumed to teach as much. Let hurried answers teach 30% less and the coach's lead is gone.
+
+**The engine was not changed.** Taking out targeting and the problem book passed rules 1 to 4, but it was thought of after seeing the results, and rule 5, the same again on new learners, has not been run. It also rests on something the ranges never varied: that an answer teaches the same however long it took, which favours whatever asks quick questions. And its advantage is gone if knowing one exact problem makes it 50% quicker.
+
+#### How it was done
+
+`tests/learner.ts` is a simulated learner, and `npm run simulate` compares ways of practising on many of them. **It cannot show what happens to real people,** only what would follow *if* the assumptions held. What would show it is in `docs/TESTING.md`.
+
+**What is compared.** The learner's true average Normal score the day after four weeks of practice, never the app's own projection, on the same learners. The rules for calling a result were fixed before the coach was compared with anything. They are at the top of `scripts/compare-coach.ts`, with everything added later marked.
+
+**What is assumed.** Each learner draws a value for every row from the whole range. The sources give at most a direction, mostly from other material or from children. **Every size is a guess**, which is why the ranges are wide.
+
+| Assumption | Range | Why | Basis |
+|---|---|---|---|
+| What a re-test teaches, against a new problem | ¼ to 4 times | More: recalling works better than re-studying, and feedback adds to it (Rowland, A4); relearning on several days lasts (Rawson & Dunlosky, A12). Less: a re-test comes about 15 seconds later, and spreading practice out is what helps (Cepeda, A5). | Extrapolated both ways: none of these tested a repeat within a session |
+| What an answer against the pace bar teaches | ⅔ to 1½ times | More: speeded practice built fluency better in some conditions (Fuchs, A10), and in adults only with practice every day or two (Jazbutis, A12), so the benefit is limited to that. Less: untimed practice helped related facts (Jazbutis). A Normal game is timed already, so "no difference" is just as plausible. | Arithmetic, but not a pace bar inside a timed game |
+| Hurrying for the pace bar | none to 10% quicker with twice the errors | People trade accuracy for speed (Heitz, A9). | Direction only |
+| What an answer teaches after a wrong first try | −½ to 1½ | Below 0: errors strengthen wrong associations (Siegler, A1). Above 1: a corrected error might teach more than an easy success. | Below 0 from children; above 1 a guess. Applies to plain games too |
+| Speed gained from the shown method | 0 to 30% per type | Learning curves jump when a method changes (Donner & Hardy, A12). | Direction only. **Never negative, which favours the coach** |
+| Slowdown at first with a new method | 0 to 40%, fading over 30 answers | | Guess |
+| Chance that one shown first step changes the method | 1 to 30% | | Guess |
+| Speed gained by knowing one exact × or ÷ problem | 0 to 50% | Training moved the trained problems, and only those, from calculating towards recalling (Delazer, A1). | Direction only. That it fades with a half-life of 7 days, doubling with each further day the problem is met, is a guess in the spirit of Settles & Meeder (A5), who estimate half-lives from data |
+| Answers of one type a day before returns fade | 15 to 150 | The same minutes did more when split over the day (Schutte, A12). | Extrapolated: not about one type among others |
+| Benefit reaching each related type | 0 to 25% | Practising × did not fully train the matching ÷ (Rickard, A1). | Extrapolated: that is between operations, this is within one |
+| Practice benefit fading per day | 0 to 2% | | Guess |
+| How much faster narrow × and ÷ types improve | 1 to 4 times | Smaller pools of problems (§6.2). | Guess |
+
+**Also guessed, and the same for everyone:** half the types have a quicker method the learner does not use yet, and only 1 answer in 1,000 finds it without help, in any kind of game; a problem repeated within a session is 25% quicker with half the errors; without a clock people are 25% slower with 30% fewer errors; reading a first step takes half a second. Learners start between 15 and 65 (median 34), practise 5, 10 or 15 minutes on 3, 5 or 7 days a week, and learn at a speed set so that plain Normal games give about 12 points in four weeks at 10 minutes on weekdays, in line with what people report (A12).
+
+**Quirks to know about:**
+- A re-test is quicker than a new problem and, in the neutral world, teaches as much. That could favour re-tests, but it came to nothing measurable there (last table).
+- Knowing an exact problem by heart grows with every meeting. What re-tests and wrong first tries teach is applied to the type only.
+- The "greedy chooser" in the script picks the type that pays most right now from the learner's true speeds. It ignores methods and known problems and does not plan ahead, so it is a reference and **not a ceiling**. It beat plain games by 1.06 points (+0.93 to +1.19).
 
 **Not modelled:** motivation, boredom, tiredness, skipping days, and whether anyone looks at the pace bar.
 
 **Earlier results,** from the simpler learner used until version 1.7, which modelled targeting only:
 
 - **The old engine did worse than simply playing Normal games,** by 1 to 4 points after 15 days.
-- **The new targeting is level with plain play:** between 0.8 points behind and 0.3 ahead after three weeks. Even a perfect chooser, which can see the learner's true state, gains only about 0.3 to 1.7 points over 12 days.
+- **The new targeting is level with plain play:** between 0.8 points behind and 0.3 ahead after three weeks. A greedy chooser, which can see the learner's true speeds, gained about 0.3 to 1.7 points over 12 days.
 
 ## 7. Reports
 

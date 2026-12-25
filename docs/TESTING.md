@@ -95,9 +95,9 @@ Record the date, iOS version and result for each item.
 **Display:**
 - [ ] Light theme and Dark theme are both readable; charts show a tooltip when tapped.
 
-## By hand: does the coach help, and is the forecast right?
+## By hand: how good was the forecast?
 
-**Your own games.** Export a backup (Settings → Export JSON), then:
+Export a backup (Settings → Export JSON), then:
 
 ```bash
 npm run forecast -- path/to/zetadrill-backup-2026-12-25.json    # --all lists every game
@@ -110,8 +110,19 @@ For every finished plain Normal 120 s game, checkpoints included, it works out w
 Things to know:
 - It runs on your computer and sends nothing. A backup holds everything typed in the app, so do not commit one; `.gitignore` covers the usual file name.
 - It concludes nothing from fewer than 10 games over 5 different days (5 different weeks for the forecasts made ahead). Games on one day share the same form, so days count more than games.
-- If scores in checkpoints come out clearly below "You now", training is not carrying over in full to a plain game.
-- It uses the planned days per week and the time zone of the moment you run it.
+- **Scores about a point below "You now" are normal.** Simulated people who play only plain games show the same, partly because the answer cut off by the bell scores nothing. A larger gap before checkpoints is only a hint that training sessions flatter you.
+- The forecasts made ahead assume every planned day was practised, at today's setting for days a week. "Too high" can simply mean less practice; "Where you should be" uses the practice you did.
+- Days are counted in the time zone of the computer you run it on.
 - `npm run forecast -- --made-up 20` does the same on simulated learners.
 
-**Simulated learners.** `npm run simulate` compares the coach with plain Normal games in about a minute; `--full` runs the whole plan behind `ADAPTIVE_ENGINE.md` §6.5 in about an hour. The options are at the top of `scripts/compare-coach.ts`. Simulation cannot show what happens to real people.
+## By hand: does the coach help?
+
+**The forecast check cannot answer this.** It has no plain play to compare with: a perfect forecast would only show that the app predicts well.
+
+**Simulation cannot either.** `npm run simulate` compares the coach with plain Normal games on made-up learners in about a minute, and `--full` and `--later` rerun what is behind `ADAPTIVE_ENGINE.md` §6.5. It shows which assumptions the answer hangs on. The options are at the top of `scripts/compare-coach.ts`.
+
+**What would answer it** is a fair trial with real people practising both ways for the same time, scored only by plain Normal games:
+- *One person:* alternate weeks of coach sessions and of plain games, with about five plain games on separate days around each switch. This can only catch something large. One game varies by about 5 points, so even a year of it would miss a difference below 3 or 4 points a week.
+- *Many people:* put them in two groups by chance. In the simulation, four-week gains differ between people by about 14 points, so showing a 1-point difference would take roughly 3,000 people in each group, and a 3-point difference roughly 350.
+
+Neither is built into the app.
