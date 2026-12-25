@@ -6,7 +6,7 @@
 
 To test two copies of the repository at once, give each its own ports: `APP_PORT=4183 ACCOUNTS_PORT=8809 npm run check`. A run with its own ports never reuses a server that is already running.
 
-**Unit tests: `tests/`, Vitest, 228 tests.**
+**Unit tests: `tests/`, Vitest, 231 tests.**
 
 | File | Covers |
 |---|---|
@@ -22,7 +22,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | | **Fatigue** detection, and **sampler** focus share and in-session adaptation. |
 | | **Reports.** No improvement claimed from tiny samples; a real speed-up is reported; weekly reports work. |
 | `coach.test.ts` | **Problem types** cover a Normal game exactly once with the right shares. **Methods:** the first step always works out to the right answer. |
-| | **Pace model** finds what costs this user time; the projected score is right even from sessions that were nothing like a Normal game. |
+| | **Pace model** finds what costs this user time; the projected score is right even from sessions that were nothing like a Normal game, and the harder problems of a coach session do not lower it. |
 | | **Trajectory.** Forecast direction and widening, ahead and behind, a weekly goal that cannot move mid-week, and sparse or massed history. |
 | | **Problem book** scheduling. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work. |
 | | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |

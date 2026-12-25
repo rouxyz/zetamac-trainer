@@ -10,7 +10,7 @@ import { coachInsights } from "../src/engine/insights";
 import { averageMs, fitPace, normalGameMs, scoreFor, typicalMs } from "../src/engine/pace";
 import { buildProfile, DAY } from "../src/engine/profile";
 import { Sampler } from "../src/engine/sampler";
-import { addDays, buildTrajectory, dayPoints, dayValue, predict, startOfDay, startOfWeek, weekPoints } from "../src/engine/trajectory";
+import { addDays, buildTrajectory, dayPoints, dayValue, formNow, predict, startOfDay, startOfWeek, weekPoints } from "../src/engine/trajectory";
 import { baseline, type Player, simulate } from "./sim";
 
 // A Monday, noon local time, so day and week boundaries are easy to reason about.
@@ -207,6 +207,40 @@ describe("a long history by weeks", () => {
 		// A day with hardly any answers hardly counts.
 		const [a, b] = days;
 		expect(weekPoints([a, { ...b, answers: 1, log: b.log + 1 }])[0].score).toBeCloseTo(a.score, 0);
+	});
+});
+
+describe("coach sessions and the projected score", () => {
+	// Four days, each with two Normal games and two against the pace bar, on the same kinds of problem.
+	const days = (slower: (day: number) => number) =>
+		[0, 1, 2, 3].flatMap((d) =>
+			[0, 1, 2, 3].flatMap((k) => {
+				const paced = k % 2 === 1;
+				const r = simulate(baseline, { start: addDays(MON, d) + DAY / 2 + k * 600_000, count: 60, seed: 50 * d + k, mode: paced ? "adaptive" : "standard" });
+				return r.questions.map((q) => (paced ? { ...q, targetMs: 1800, rtMs: Math.round(q.rtMs! * slower(d)) } : q));
+			}),
+		);
+	const now = (qs: QuestionRecord[]) => formNow(fitPace(qs), qs, new Set())!.mid;
+	const plain = (qs: QuestionRecord[]) => qs.filter((q) => q.targetMs === undefined);
+
+	it("does not take the harder problems of a coach session for getting slower", () => {
+		const qs = days(() => 1.2);
+		const level = now(plain(qs));
+		expect(fitPace(qs).pacedGap).toBeGreaterThan(0.1);
+		expect(Math.abs(now(qs) - level) / level).toBeLessThan(0.05); // 20% slower in half of the answers would be 9%
+	});
+
+	it("still notices a coach session that went worse than they usually do", () => {
+		const usual = days(() => 1.2);
+		const worse = days((d) => (d === 3 ? 1.6 : 1.2));
+		expect(now(worse)).toBeLessThan(now(usual) - 1);
+	});
+
+	it("assumes no difference until both have been played on the same day, and changes nothing without coach sessions", () => {
+		const qs = days(() => 1.2);
+		expect(fitPace(plain(qs)).pacedGap).toBe(0);
+		const apart = qs.map((q) => (q.targetMs === undefined ? q : { ...q, shownAt: addDays(q.shownAt, 10) }));
+		expect(fitPace(apart).pacedGap).toBe(0);
 	});
 });
 
