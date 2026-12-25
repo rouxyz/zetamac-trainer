@@ -344,7 +344,7 @@ describe("an account that has taken all it can for the day", () => {
 		await c.env.DB.prepare("UPDATE hits SET n = 4000 WHERE k LIKE 'items|%'").run();
 		const ids = await save(d, 1, 2, 3);
 		await d.syncNow();
-		expect(message(d.status()!.error)).toMatch(/for today.*tomorrow/);
+		expect(message(d.status()!.error)).toMatch(/today.*tomorrow/);
 		await expect(d.logOut(true)).rejects.toMatchObject({ code: "enough_today" });
 		expect(await d.games()).toEqual(ids);
 		vi.useFakeTimers({ toFake: ["Date"] });
@@ -355,6 +355,33 @@ describe("an account that has taken all it can for the day", () => {
 		await other.logIn("ada", PASSWORD);
 		expect(await other.games()).toEqual(ids);
 	});
+});
+
+describe("an account or a day with no room left", () => {
+	for (const [what, sql, code] of [
+		["account", "UPDATE users SET bytes = 40000000", "account_full"],
+		["day", "UPDATE hits SET n = 4000 WHERE k LIKE 'items|%'", "enough_today"],
+	] as const)
+		it(`still passes deletions on while games have to wait: ${what}`, async () => {
+			const c = cloud();
+			const d = await device(c);
+			await d.signUp("ada", PASSWORD);
+			const ids = await save(d, 1, 2);
+			await d.syncNow();
+			const other = await device(c);
+			await other.logIn("ada", PASSWORD);
+			await c.env.DB.prepare(sql).run();
+			await d.deleteSession(ids[0]);
+			const [waiting] = await save(d, 3);
+			d.store.settings.countMe = false;
+			await d.saveSettings();
+			await d.syncNow();
+			expect(d.status()!.error).toMatchObject({ code });
+			expect(await d.games()).toEqual([ids[1], waiting].sort());
+			await other.syncNow();
+			expect(await other.games()).toEqual([ids[1]]);
+			expect(other.store.settings.countMe).toBe(what === "day"); // settings only take the place of older ones
+		});
 });
 
 describe("updating from version 1.7.2", () => {
