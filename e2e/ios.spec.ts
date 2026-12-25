@@ -1,7 +1,7 @@
 // What tends to go wrong on an iPhone, as far as a test can bring it about. The rest is
 // in the checklist in docs/TESTING.md.
 import { expect, type Page, test } from "@playwright/test";
-import { answer } from "./game";
+import { answer, withHistory } from "./game";
 import { openOwn, type OwnServer, serveApp } from "./serve";
 
 const start = (page: Page) => page.getByRole("button", { name: "Start" }).first();
@@ -210,7 +210,7 @@ test.describe("interruptions", () => {
 		await expect(again.getByRole("link", { name: "interrupted" })).toHaveText(/3$/);
 	});
 
-	test("an app left open overnight shows the new day when it comes back", async ({ page }) => {
+	test("an app left open overnight shows the new day when it comes back", async ({ page }, info) => {
 		// Home Screen apps stay in memory for days, so there may be no fresh start to do this.
 		await page.addInitScript(() => {
 			const now = Date.now;
@@ -223,6 +223,9 @@ test.describe("interruptions", () => {
 			} as DateConstructor;
 		});
 		await page.reload();
+		// The line about today is there once the coach has enough answers.
+		await withHistory(page, info.outputPath("history.json"));
+		await page.goto("/#/home");
 		await start(page).click();
 		await answer(page, 2);
 		await page.getByRole("button", { name: "End game" }).click();
@@ -255,13 +258,28 @@ test.describe("keyboard", () => {
 		await expect(page.locator(".g-input")).toBeFocused();
 	}
 
-	test("every way into a game focuses the answer box inside the tap", async ({ page }) => {
+	test("every way into a game focuses the answer box inside the tap", async ({ page }, info) => {
 		await watchFocus(page);
 		await page.goto("/");
 		const end = page.getByRole("button", { name: "End game" });
 		const button = (name: string) => page.getByRole("button", { name }).first();
 		const done = () => button("Done").tap();
 
+		// The ways in that only newcomers see.
+		await opens(page, () => button("Play for 30 seconds").tap());
+		await end.tap();
+		await opens(page, () => button("Try smaller numbers").tap());
+		await end.tap();
+		await done();
+		await opens(page, () => button("Start the full game").tap());
+		await answer(page, 1);
+		await end.tap();
+		await opens(page, () => page.locator("#overlay").getByRole("button", { name: "Play for 30 seconds" }).tap());
+		await end.tap();
+		await done();
+
+		await withHistory(page, info.outputPath("history.json"));
+		await page.goto("/#/home");
 		await opens(page, () => button("Start").tap());
 		await answer(page, 1);
 		await end.tap();
@@ -403,6 +421,9 @@ test.describe("older or restricted Safari", () => {
 			IDBFactory.prototype.open = refuse;
 		});
 		await page.goto("/");
+		await expect(page.locator("#app")).toContainText("not letting Zetadrill save anything");
+		// Pages about past games have nothing to show, but still lead to a game.
+		await page.goto("/#/progress");
 		await expect(page.locator("#app")).toContainText("Something went wrong");
 		await page.getByRole("link", { name: "Play anyway" }).click();
 		await start(page).click();

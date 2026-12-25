@@ -1,8 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { type Browser, devices, expect, type Page, test } from "@playwright/test";
-import { makeBackup } from "../src/data/backup";
-import { baseline, simulate } from "../tests/sim";
-import { answer, solve } from "./game";
+import { answer, solve, withHistory } from "./game";
 import { ACCOUNTS, APP } from "./ports";
 import { openOwn, serveApp } from "./serve";
 
@@ -204,17 +202,6 @@ test("all tabs render without errors", async ({ page }) => {
 	await expect(page.locator("#app")).toContainText("Times tables");
 	expect(errors).toEqual([]);
 });
-
-/** Import two weeks of simulated history so the coach has something to work with. */
-async function withHistory(page: Page, file: string): Promise<void> {
-	const DAY = 86_400_000;
-	const runs = [12, 11, 10, 8, 5, 4, 3].map((ago, i) => simulate(baseline, { start: Date.now() - ago * DAY, count: 130, seed: 900 + i }));
-	writeFileSync(file, JSON.stringify(makeBackup(runs.map((r) => r.session), runs.flatMap((r) => r.questions), {}, "e2e")));
-	page.on("dialog", (d) => d.accept());
-	await page.goto("/#/settings");
-	await page.locator('input[type="file"]').nth(1).setInputFiles(file);
-	await expect(page.locator("#toast")).toContainText("Imported 7 sessions");
-}
 
 test("progress shows where you are, where you should be, and moves with the planned days", async ({ page }, info) => {
 	await withHistory(page, info.outputPath("history.json"));
