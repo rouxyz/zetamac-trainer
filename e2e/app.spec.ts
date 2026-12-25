@@ -1,5 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { type Browser, devices, expect, type Page, test } from "@playwright/test";
+import { NORMAL } from "../src/core/generate";
+import { makeBackup } from "../src/data/backup";
+import { baseline, simulate } from "../tests/sim";
 import { answer, solve, withHistory } from "./game";
 import { ACCOUNTS, APP } from "./ports";
 import { openOwn, serveApp } from "./serve";
@@ -219,6 +222,32 @@ test("progress shows where you are, where you should be, and moves with the plan
 	await expect(next).not.toHaveText(before!);
 	await page.reload();
 	await expect(app.getByRole("button", { name: "2", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("months of games stay readable: a line by weeks, and specks instead of rings", async ({ page }, info) => {
+	const games = [];
+	for (let d = 80; d >= 1; d -= 2) for (let k = 0; k < 3; k++) games.push(simulate(baseline, { start: Date.now() - d * 86_400_000 + k * 200_000, count: 45, seed: 10 * d + k }));
+	const file = info.outputPath("months.json");
+	writeFileSync(file, JSON.stringify(makeBackup(games.map((g) => ({ ...g.session, mode: "standard" as const, plan: null, durationSec: 120, settings: NORMAL, label: "Normal · 120 s" })), games.flatMap((g) => g.questions), {}, "test")));
+	page.on("dialog", (d) => d.accept());
+	await page.goto("/#/settings");
+	await page.locator("input[type=file]").first().setInputFiles(file);
+	await expect(page.locator("#toast")).toContainText("Imported 120 sessions");
+
+	await page.goto("/#/home");
+	const chart = page.locator("#app .chart").first();
+	await expect(chart.locator(".legend")).toContainText("You, week by week");
+	await expect(chart.locator(".specks, .games")).toHaveCount(0); // too small for them
+	await page.goto("/#/progress");
+	await expect(chart.locator(".specks circle")).toHaveCount(120);
+	await expect(chart.locator(".games")).toHaveCount(0);
+	// One bend a week, not one a day.
+	const bends = (await chart.locator("path.you").getAttribute("d"))!.match(/[ML]/g)!.length;
+	expect(bends).toBeGreaterThanOrEqual(11);
+	expect(bends).toBeLessThanOrEqual(13);
+	await page.goto("/#/stats");
+	await expect(page.locator("#app")).toContainText("The line is the average of the last 10.");
+	await expect(page.locator("#app .chart").first().locator(".speck")).toHaveCount(120);
 });
 
 test("a coach session shows a pace bar, a first step after a miss, and brings the miss back", async ({ page }, info) => {

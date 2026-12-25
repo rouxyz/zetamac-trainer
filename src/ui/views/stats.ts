@@ -114,10 +114,10 @@ function scoreSection(ss: SessionRecord[]): HTMLElement {
 			tile(String(Math.round(mean(scores) * 10) / 10), "All-time average"),
 			tile(String(Math.round(median(ss.slice(-10).map((s) => s.score)))), "Median of last 10"),
 		),
-		h("p", { class: "small muted", style: "margin:14px 0 2px" }, "Score per game"),
+		h("p", { class: "small muted", style: "margin:14px 0 2px" }, ss.length > 60 ? "Score per game. The line is the average of the last 10." : "Score per game"),
 		lineChart(
 			ss.map((s, i) => ({ x: i, y: s.score, value: String(s.score), label: fmtDate(s.endedAt) })),
-			{ xFmt: (i) => `#${i + 1}`, caption: ["Game", "Score"] },
+			{ xFmt: (i) => `#${i + 1}`, caption: ["Game", "Score"], average: 10 },
 		),
 		h("p", { class: "small muted", style: "margin:14px 0 2px" }, "Score distribution"),
 		barChart(bins, { caption: ["Score", "Games"] }),

@@ -10,7 +10,7 @@ import { coachInsights } from "../src/engine/insights";
 import { averageMs, fitPace, normalGameMs, scoreFor, typicalMs } from "../src/engine/pace";
 import { buildProfile, DAY } from "../src/engine/profile";
 import { Sampler } from "../src/engine/sampler";
-import { addDays, buildTrajectory, dayValue, predict, startOfWeek } from "../src/engine/trajectory";
+import { addDays, buildTrajectory, dayPoints, dayValue, predict, startOfDay, startOfWeek, weekPoints } from "../src/engine/trajectory";
 import { baseline, type Player, simulate } from "./sim";
 
 // A Monday, noon local time, so day and week boundaries are easy to reason about.
@@ -190,6 +190,23 @@ describe("trajectory", () => {
 		expect(b.practiceDays).toBe(3);
 		expect(a.reached).toBeNull();
 		expect(b.reached).not.toBeNull();
+	});
+});
+
+describe("a long history by weeks", () => {
+	it("averages each week over its answers, from Monday", () => {
+		const { qs } = play(baseline, [0, 2, 4, 7, 9]);
+		const m = fitPace(qs);
+		const days = dayPoints(m, qs, new Set());
+		const weeks = weekPoints(days);
+		expect(weeks.map((w) => w.week)).toEqual([MON, addDays(MON, 7)].map(startOfDay));
+		expect(weeks[0].answers + weeks[1].answers).toBe(days.reduce((a, d) => a + d.answers, 0));
+		const first = days.slice(0, 3).map((d) => d.score);
+		expect(weeks[0].score).toBeGreaterThanOrEqual(Math.min(...first));
+		expect(weeks[0].score).toBeLessThanOrEqual(Math.max(...first));
+		// A day with hardly any answers hardly counts.
+		const [a, b] = days;
+		expect(weekPoints([a, { ...b, answers: 1, log: b.log + 1 }])[0].score).toBeCloseTo(a.score, 0);
 	});
 });
 

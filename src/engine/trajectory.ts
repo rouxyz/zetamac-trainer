@@ -111,6 +111,21 @@ export function dayPoints(m: PaceModel, questions: readonly QuestionRecord[], un
 	return out;
 }
 
+/** The same per week (from Monday), for histories too long to show day by day. Each day counts by its answers. */
+export function weekPoints(points: readonly DayPoint[]): { week: number; day: number; answers: number; score: number }[] {
+	const by = new Map<number, DayPoint[]>();
+	for (const p of points) {
+		const w = startOfWeek(p.day);
+		if (!by.has(w)) by.set(w, []);
+		by.get(w)!.push(p);
+	}
+	return [...by.entries()].map(([week, ps]) => {
+		const answers = ps.reduce((a, p) => a + p.answers, 0);
+		const mean = (f: (p: DayPoint) => number) => ps.reduce((a, p) => a + p.answers * f(p), 0) / answers;
+		return { week, day: mean((p) => p.day), answers, score: scoreFor(Math.exp(mean((p) => p.log))) };
+	});
+}
+
 /** Effective practice days in a set of answers. */
 export function practiceSoFar(questions: readonly QuestionRecord[]): number {
 	const by = new Map<number, number>();
