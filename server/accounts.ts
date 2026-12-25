@@ -196,13 +196,21 @@ async function currentUser(db: Database, req: Request, now: number): Promise<{ u
 
 const proves = async (user: Pick<User, "auth_salt" | "auth_hash">, auth: string) => same(await sha(user.auth_salt + auth), user.auth_hash);
 
+/** What counts as one address. An IPv6 connection comes with 2^64 of them or more, so only its network part counts. */
+function network(ip: string): string {
+	if (!ip.includes(":") || ip.includes(".")) return ip.slice(ip.lastIndexOf(":") + 1);
+	const [left, right] = ip.toLowerCase().split("::").map((half) => half.split(":").filter(Boolean));
+	const groups = right ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+	return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":");
+}
+
 type Body = Record<string, unknown>;
 
 async function handle(path: string, body: Body, req: Request, env: Env, now: number, newWord: () => string): Promise<unknown> {
 	const db = env.DB;
 	const secret = await setUp(db);
 	// Addresses are only used to count attempts, and only as a scrambled value that changes daily.
-	const ip = (await hmac(secret, `ip|${Math.floor(now / (24 * HOUR))}|${req.headers.get("CF-Connecting-IP") ?? "local"}`)).slice(0, 20);
+	const ip = (await hmac(secret, `ip|${Math.floor(now / (24 * HOUR))}|${network(req.headers.get("CF-Connecting-IP") ?? "local")}`)).slice(0, 20);
 
 	switch (path) {
 		case "/captcha": {

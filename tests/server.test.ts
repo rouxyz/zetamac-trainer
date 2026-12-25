@@ -77,6 +77,16 @@ describe("accounts", () => {
 		expect((await s.post("/login", { username: "ada", auth: key(1) }, { ip: "2.2.2.2" })).status).toBe(200);
 	});
 
+	it("counts one IPv6 connection as one address, however many it uses", async () => {
+		const s = server();
+		await s.signup("ada");
+		const guess = async (ip: string) => (await s.post("/login", { username: "ada", auth: key(9) }, { ip })).data.error;
+		const same = ["2a02:c7c:1234:5600::1", "2A02:0c7c:1234:5600:a:b:c:d", "2a02:c7c:1234:5600:ffff::"];
+		for (let i = 0; i < 15; i++) expect(await guess(same[i % 3])).toBe("wrong_login");
+		for (const ip of [...same, "2a02:c7c:1234:5600:1234:5678:9abc:def0"]) expect(await guess(ip)).toBe("slow_down");
+		for (const ip of ["2a02:c7c:1234:5601::1", "2a02:c7c::5600:0:0:1", "81.2.69.1", "81.2.69.2"]) expect(await guess(ip)).toBe("wrong_login");
+	});
+
 	it("stores neither tokens nor log-in keys as sent", async () => {
 		const s = server();
 		const { token } = (await s.signup("ada", key(123456))).data;
