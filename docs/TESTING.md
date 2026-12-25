@@ -53,44 +53,44 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - counting players: exactly what is sent, a new number each day, leaving and coming back as the same visitor, and "Leave me out" stopping it;
 - the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app.
 
+`e2e/ios.spec.ts` brings about what tends to go wrong on an iPhone, and runs in both browsers too:
+- **updates:** a new version is offered and loads with one tap, also when a second one arrives first; never on a first visit, never over a game;
+- **interruptions:** putting the app away pauses the game and one tap carries on; answers survive the page being killed without warning; a game is saved although the connection to the storage was cut; a new day is noticed without a restart;
+- **keyboard:** every way into a game focuses the answer box inside the tap itself; the game fits above the keyboard, also with the phone on its side; the ± key works by touch;
+- **older or restricted Safari:** the functions Safari 15.0 lacks are taken away, and all storage is blocked;
+- **export** through the share sheet.
+
 **Not covered by automation:** iOS itself. The WebKit here is Safari's engine built for Linux (or your computer), so there is no system keyboard, Home Screen install, iOS storage policy or suspension. Use the checklist below.
 
 **Where the WebKit in Playwright gets in the way of a test:** while `context.setOffline(true)` is on, it refuses to load pages and modules even when the service worker has them. To test offline loading, stop a server for real (`e2e/serve.ts`).
 
-## Manual checklist: real iPhone, Safari and Home Screen
+## Manual checklist: real iPhone
 
-Record the date, iOS version and result for each item.
+Most important first. Do 1 to 9 in the Home Screen app, and 1 to 4 in a Safari tab as well. Record the date, iPhone model, iOS version and result for each.
 
-**Install and offline:**
-- [ ] In a fresh Safari tab the Home Screen guide comes up, and its button names match what Safari shows. Follow it. The icon and name are right, and the app opens full-screen with a black status bar.
-- [ ] Turn on Airplane mode, then cold-launch the app: it opens, and a game can be played and saved.
+**Could make it unplayable, or lose games:**
 
-**Game layout and keyboard:**
-- [ ] Tap Start: the number pad opens immediately (no second tap). The layout matches the reference: Time, Score, problem and Answer box centred above the keypad.
-- [ ] Answering is instant, with no visible lag between questions over a full 120 s game.
-- [ ] Tapping the empty area of the game screen keeps or brings back the keyboard.
-- [ ] The page never scrolls or bounces during play.
-- [ ] With "With negatives": the ± key toggles the sign and the keyboard stays open.
+- [ ] **1. The keyboard opens by itself.** Tap Start on Home. The number pad opens at once with the cursor in the Answer box, without a second tap. Do the same with Play again on the results, and with Train → Start session.
+- [ ] **2. Leaving and coming back.** Answer five questions, note the time, switch to another app for 10 seconds, and return. It says Paused and the time has not moved. One tap brings back the game *and the keyboard*, and the next answer counts. Repeat with the phone locked for a minute instead.
+- [ ] **3. Getting the keyboard back.** During a game, close the keyboard with the key above it. Tap an empty part of the screen: the keyboard opens again and stays open.
+- [ ] **4. Swiping the app away.** Play for about 20 seconds, open the app switcher and swipe the app away at once. Relaunch: "Recovered answers from an unfinished game" appears, and History has the game marked "interrupted" with all but, at most, the answers of the last 5 seconds.
+- [ ] **5. Storage after a long time in the background.** Play a game. Without closing the app, use the camera and a few large apps for 10 minutes. Return and play another. The results say "Saved", and History has both games.
+- [ ] **6. Offline.** Open the Home Screen app once while online. Turn on Airplane mode, swipe the app away and open it again: it opens normally, a game is saved, and Stats opens.
+- [ ] **7. Updates.** After the next release, open the app while online. "Update ready" appears within a few seconds, never over a game. Tap it: the page reloads, and Settings → About shows the new version. For the release after that, leave the app in the background overnight and bring it back instead: the button appears then too.
+- [ ] **8. Data stays.** Restart the phone: history and settings are still there. Settings → Your data: note whether it says "persistent". Leave the app alone for more than a week while using Safari as usual, then open it: everything is still there. (In a Safari *tab*, iOS is expected to have deleted it.)
+- [ ] **9. Backup.** Settings → Export JSON → Save to Files. Then Reset app, and Restore (replace) from that file: the data is back.
 
-**Coach sessions:**
-- [ ] The pace bar drains smoothly under the answer box and does not push the layout around.
-- [ ] After a miss, the "Try …" line is readable above the keypad.
+**Layout and feel:**
 
-**Account:**
-- [ ] The phone offers to save the new password, and fills it in at log-in.
-- [ ] A game played on the phone appears on another device, and the other way round.
-- [ ] A game played in Airplane mode appears on the other device after reconnecting.
+- [ ] **10. Position after the keyboard closes.** Play five short games in a row. After each, the tab bar sits at the very bottom with no gap, and nothing is shifted up or down.
+- [ ] **11. Game screen.** Time, Score, problem and Answer box are centred above the number pad. The page never scrolls or bounces, and there is no lag between questions over a full game. A stopwatch agrees with the 120 seconds, also in Low Power Mode.
+- [ ] **12. On its side.** Turn the phone during a game: the time, problem and Answer box are all visible above the keyboard, and nothing is under the notch.
+- [ ] **13. Negative answers.** Preset "With negatives": the ± key toggles the sign once per tap, and the keyboard stays open.
+- [ ] **14. Coach session.** The pace bar drains smoothly and moves nothing. After a miss, the "Try …" line is readable above the keyboard.
 
-**Interruptions:**
-- [ ] Mid-game, switch apps for 10 s and return: the game shows Paused, the timer did not run, and a tap resumes with the keyboard.
-- [ ] Mid-game, swipe the app away. Relaunch: the "Recovered answers" toast appears, and History shows an interrupted session.
+**Home Screen, account and display:**
 
-**Persistence and backup:**
-- [ ] Restart the phone: history and settings are still there.
-- [ ] Export JSON → Save to Files. Then Reset app, and Restore (replace) from that file: the data is back.
-
-**Updates:**
-- [ ] Deploy a new version and reopen the app online: "Update ready" appears outside games, and tapping it reloads into the new version.
-
-**Display:**
-- [ ] Light theme and Dark theme are both readable; charts show a tooltip when tapped.
+- [ ] **15. Adding it to the Home Screen.** In a fresh Safari tab the guide comes up, and its button names match what Safari shows. Follow it: the icon and name are right, and the app opens full-screen with a black status bar.
+- [ ] **16. Account.** The phone offers to save the new password, and fills it in at log-in. A game played on the phone appears on another device and the other way round, also one played in Airplane mode, after reconnecting.
+- [ ] **17. An older iPhone,** if you can borrow one on iOS 15 or 16: the app opens, and a game can be played and saved.
+- [ ] **18. Themes.** Light and Dark are both readable. Hold a finger on a chart: it shows the value while you hold.

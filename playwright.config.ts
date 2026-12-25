@@ -8,8 +8,8 @@ const { defaultBrowserType: _, ...iPhone } = devices["iPhone 15 Pro"];
 export default defineConfig({
 	testDir: "e2e",
 	timeout: 60_000,
-	fullyParallel: false,
-	workers: 1,
+	fullyParallel: true,
+	workers: 2,
 	reporter: "list",
 	use: {
 		baseURL: APP,
