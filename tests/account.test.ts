@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeBackup, parseBackup } from "../src/data/backup";
+import { message } from "../src/account/api";
 import { cloud, device, lost } from "./device";
 import { baseline, simulate } from "./sim";
 
@@ -262,6 +263,28 @@ describe("settings that follow the account", () => {
 		const b = await device(c);
 		await b.logIn("ada", PASSWORD);
 		expect(b.store.settings.daysPerWeek).toBe(2);
+	});
+});
+
+describe("an account that has taken all it can for the day", () => {
+	it("says so, keeps every game on the device, and gets the rest the next day", async () => {
+		const c = cloud();
+		const d = await device(c);
+		await d.signUp("ada", PASSWORD);
+		const tomorrow = Date.now() + 86_400_000;
+		await c.env.DB.prepare("UPDATE hits SET n = 4000 WHERE k LIKE 'items|%'").run();
+		const ids = await save(d, 1, 2, 3);
+		await d.syncNow();
+		expect(message(d.status()!.error)).toMatch(/for today.*tomorrow/);
+		await expect(d.logOut(true)).rejects.toMatchObject({ code: "enough_today" });
+		expect(await d.games()).toEqual(ids);
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(tomorrow);
+		await d.syncNow(); // on opening the app, or after a game
+		expect(d.status()!.error).toBe(null);
+		const other = await device(c);
+		await other.logIn("ada", PASSWORD);
+		expect(await other.games()).toEqual(ids);
 	});
 });
 

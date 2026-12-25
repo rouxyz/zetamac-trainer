@@ -168,7 +168,7 @@ async function setUp(db: Database): Promise<string> {
 }
 
 /** Count one event (or `by`) against a limit; refuses once there have been more than `max` in the window. */
-async function limit(db: Database, key: string, max: number, windowMs: number, now: number, by = 1): Promise<void> {
+async function limit(db: Database, key: string, max: number, windowMs: number, now: number, by = 1, code = "slow_down"): Promise<void> {
 	const row = await db
 		.prepare(
 			`INSERT INTO hits (k, n, expires) VALUES (?1, ?4, ?2)
@@ -177,7 +177,7 @@ async function limit(db: Database, key: string, max: number, windowMs: number, n
 		)
 		.bind(key, now + windowMs, now, by)
 		.first<{ n: number }>();
-	if (!row || row.n > max) throw new Refuse(429, "slow_down");
+	if (!row || row.n > max) throw new Refuse(429, code);
 }
 
 interface User {
@@ -508,7 +508,7 @@ async function sync(db: Database, user: User, body: Body, dbSize: number, now: n
 		bytes += ROW + p.id.length + ((p.blob as string | null)?.length ?? 0);
 	}
 	if (push.length) {
-		await limit(db, `items|${user.id}`, MAX_ITEMS_A_DAY, DAY, now, push.length);
+		await limit(db, `items|${user.id}`, MAX_ITEMS_A_DAY, DAY, now, push.length, "enough_today");
 		// Deleting always works, however full it is.
 		if (push.some((p) => p.blob !== null) && user.bytes + bytes > (dbSize > NEARLY_FULL ? SHARE : MAX_BYTES)) throw new Refuse(413, "account_full");
 		// One batch is one transaction, so numbers are never handed out twice or out of order.

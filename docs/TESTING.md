@@ -27,14 +27,14 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | | **Problem book** scheduling. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work. |
 | | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
 | `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
-| `server.test.ts` | **Account server** over SQLite: unique names, right and wrong passwords, one try per captcha, guessing limits, password change, deletion, separate accounts, paging, malformed uploads, other sites. |
-| | **Counting players:** once a day each even if an answer is lost, daily, weekly and monthly numbers that match the truth over 75 simulated days, no trace of a device after two days, and limits. |
+| `server.test.ts` | **Account server** over SQLite: unique names, right and wrong passwords, one try per captcha, guessing limits (also for one IPv6 connection with many addresses), what one account or address can use of the free plan, password change, deletion without a trace, separate accounts, paging, malformed uploads, other sites. |
+| | **Counting players:** once a day each even if an answer is lost, daily, weekly and monthly numbers that match the truth over 75 simulated days, no trace of a device after two days even if nobody opens the app, and limits. |
 | `share.test.ts` | **Sharing:** averages and whole games contain only the documented fields, every kind of game the app can make is accepted by the server unchanged, and a backup file cannot switch sharing on. |
 | `install.test.ts` | The **Home Screen guide** picks the right steps for 17 kinds of browser. |
-| `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes and hundreds of random steps. |
+| `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes, games from a newer version of the app, very long games, a first upload over the day's limit, and hundreds of random steps. |
 | `account.test.ts` | **A whole device** (`tests/device.ts`: the app's own storage, settings, account and sharing code against the real server code) when things go wrong half way: the app closed at a bad moment, lost answers, two tabs, offline, clocks that disagree. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves, also after the browser has closed the database; deleting one session; reset statistics vs reset all. |
-| | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected; skill tags are recomputed. |
+| | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected, and so are plans or game settings the app could not open; skill tags are recomputed. |
 
 **End-to-end tests: `e2e/`, Playwright, Chromium with iPhone 15 Pro emulation.** They cover:
 - a quick-start game: the input is focused, answers auto-advance, it saves, appears in History and survives a reload;

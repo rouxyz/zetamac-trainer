@@ -3,7 +3,7 @@
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { localDatabase } from "../server/dev";
-import { createWorker, type Env } from "../server/accounts";
+import { createWorker, type Env, MAX_ITEMS_A_DAY } from "../server/accounts";
 import { ApiError, type Call } from "../src/account/api";
 import { deriveKeys, type Keys, newDataKey, openItem, rewrapDataKey, sealItem, unwrapDataKey } from "../src/account/crypto";
 import { freshState, type Game, type Local, type SharedSettings, sync, type SyncState } from "../src/account/sync";
@@ -301,6 +301,29 @@ describe("syncing devices", () => {
 		await b.sync();
 		expect(b.names()).toEqual(a.names());
 	});
+
+	it("a first upload that is over the day's limit carries on the next day, without losing or repeating anything", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			const c = await cloud();
+			const [a, b] = [new Device(c), new Device(c)];
+			const total = MAX_ITEMS_A_DAY + 100;
+			const one = game(1, 1);
+			a.play(...Array.from({ length: total }, (_, n) => ({ session: { ...one.session, id: `g${n}` }, questions: one.questions.map((q) => ({ ...q, id: `g${n}:0`, sessionId: `g${n}` })) })));
+			await expect(a.sync()).rejects.toMatchObject({ code: "enough_today" });
+			await expect(a.sync()).rejects.toMatchObject({ code: "enough_today" }); // a little later
+			expect([a.games.size, a.state.known.length]).toEqual([total, MAX_ITEMS_A_DAY]);
+			await b.sync(); // fetching has no such limit
+			expect(b.games.size).toBe(MAX_ITEMS_A_DAY);
+			vi.setSystemTime(Date.now() + 86_400_000);
+			await a.sync();
+			await b.sync();
+			expect(b.games.size).toBe(total);
+			expect((await c.env.DB.prepare("SELECT seq FROM users").first<{ seq: number }>())!.seq).toBe(total); // each was sent once
+		} finally {
+			vi.useRealTimers();
+		}
+	}, 30_000);
 
 	it("one game that is too long for the server does not hold up the rest, and is not taken for synced", async () => {
 		const c = await cloud();

@@ -124,7 +124,7 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - *Reading it.* For day `D` (days since 1970) and a period of `N` days: `SELECT SUM(n) FROM days WHERE day > D-N AND (gap < 0 OR day - gap <= D-N)`. New devices so far: `SELECT n FROM days WHERE day = 0`. Here now: rows in `here` with `seen` in the last 5 minutes (0 once they have left; the 5 minutes cover lost signal and crashes).
 - *Failure.* If the server cannot be reached nothing is shown and nothing is queued; the next try, or the next day's `gap`, puts it right.
 
-**Limits.** Log-in attempts are limited per name and per address, sign-ups and captchas per address, and accounts in total. An IPv6 connection (the first 64 bits) counts as one address. One account can send 4,000 games or deletions a day and hold 40 MB, or 10 MB once the whole database is nearly full, so that a few accounts cannot use up the free plan for everyone. A captcha picture works once. It deters casual bots; it would not stop a determined one.
+**Limits.** Log-in attempts are limited per name and per address, sign-ups and captchas per address, and accounts in total. An IPv6 connection (the first 64 bits) counts as one address. One account can send 4,000 games or deletions a day (a longer first upload carries on the next day) and hold 40 MB, or 10 MB once the whole database is nearly full, so that a few accounts cannot use up the free plan for everyone. A captcha picture works once. It deters casual bots; it would not stop a determined one.
 
 ## Offline and updates
 

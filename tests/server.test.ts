@@ -294,7 +294,7 @@ describe("item store", () => {
 		let sent = 0;
 		while (sent < 500 && (await send(a, sent, sent % 2 ? "AAAA" : null)).status === 200) sent++;
 		expect(sent).toBe(MAX_ITEMS_A_DAY / MAX_PUSH);
-		expect((await send(a, 1000, null)).data.error).toBe("slow_down");
+		expect((await send(a, 1000, null)).data.error).toBe("enough_today");
 		expect((await s.post("/sync", { since: 0 }, { token: a })).data.items).toHaveLength(200); // reading goes on
 		expect((await send(b, 0, "AAAA")).status).toBe(200);
 		// What the ids and the rows themselves take is counted too, not only the games.
