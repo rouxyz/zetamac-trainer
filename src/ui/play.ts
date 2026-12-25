@@ -6,7 +6,7 @@ import { Game } from "../core/game";
 import { NORMAL, seeded, standardSource } from "../core/generate";
 import { firstStep } from "../core/methods";
 import type { GameSettings, Mode, Question, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
-import { kvSet, saveSession } from "../data/db";
+import { getSession, kvSet, saveSession } from "../data/db";
 import { fitPace } from "../engine/pace";
 import { detectFatigue } from "../engine/profile";
 import { Sampler } from "../engine/sampler";
@@ -362,8 +362,10 @@ function wire(): void {
 export async function recoverDraft(get: () => Promise<{ session: SessionRecord; records: QuestionRecord[] } | null | undefined>): Promise<boolean> {
 	const d = await get();
 	if (!d || !d.session) return false;
-	if (d.records.length > 0) await saveSession({ ...d.session, interrupted: true }, d.records);
+	// The game may have been finished and saved after the draft was written: keep the longer version.
+	const keep = d.records.length > ((await getSession(d.session.id))?.attempted ?? 0);
+	if (keep) await saveSession({ ...d.session, interrupted: true }, d.records);
 	await kvSet("draft", null);
 	invalidate();
-	return d.records.length > 0;
+	return keep;
 }
