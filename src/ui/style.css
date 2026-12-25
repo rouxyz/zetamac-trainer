@@ -3,6 +3,8 @@
 
 :root {
 	--bg: #000;
+	--bg-veil: rgb(0 0 0 / 88%); /* not color-mix(): Safari has that only from 16.2 */
+	--bg-bar: rgb(0 0 0 / 92%);
 	--fg: #fff;
 	--fg2: #8e8e93;
 	--fg3: #636366;
@@ -25,6 +27,8 @@
 
 :root[data-theme="light"] {
 	--bg: #fff;
+	--bg-veil: rgb(255 255 255 / 88%);
+	--bg-bar: rgb(255 255 255 / 92%);
 	--fg: #000;
 	--fg2: #6c6c70;
 	--fg3: #8e8e93;
@@ -246,7 +250,7 @@ body.playing .update-bar {
 .g-paused {
 	position: absolute;
 	inset: 0;
-	background: color-mix(in srgb, var(--bg) 88%, transparent);
+	background: var(--bg-veil);
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -277,7 +281,7 @@ body.playing .update-bar {
 	bottom: 0;
 	display: flex;
 	justify-content: space-around;
-	background: color-mix(in srgb, var(--bg) 92%, transparent);
+	background: var(--bg-bar);
 	backdrop-filter: blur(12px);
 	-webkit-backdrop-filter: blur(12px);
 	border-top: 0.5px solid var(--line);

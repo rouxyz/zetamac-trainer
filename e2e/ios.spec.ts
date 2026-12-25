@@ -132,3 +132,59 @@ test.describe("interruptions", () => {
 		await expect(again.getByRole("link", { name: "interrupted" })).toHaveText(/4$/);
 	});
 });
+
+test.describe("older or restricted Safari", () => {
+	test("the app works on the oldest Safari the build is for, and a paused game hides its question there", async ({ page }) => {
+		// Everything the app uses that came after Safari 15.0: structuredClone and dialogs 15.4, AbortSignal.timeout 16, color-mix 16.2, CompressionStream 16.4.
+		await page.addInitScript(() => {
+			for (const name of ["structuredClone", "HTMLDialogElement", "CompressionStream", "DecompressionStream"]) delete (window as any)[name];
+			delete (AbortSignal as any).timeout;
+			delete (Crypto.prototype as any).randomUUID;
+			delete (navigator as any).serviceWorker;
+		});
+		await page.route("**/*.css", async (route) => {
+			const res = await route.fetch();
+			await route.fulfill({ response: res, body: (await res.text()).replaceAll("color-mix(", "unknown-to-it(") });
+		});
+		const errors: string[] = [];
+		page.on("pageerror", (e) => errors.push(e.message));
+		await page.goto("/");
+		await start(page).click();
+		await answer(page, 2);
+		await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+		await expect(page.locator(".g-paused")).toBeVisible();
+		expect(await page.locator(".g-paused").evaluate((el) => getComputedStyle(el).backgroundColor)).toMatch(/^rgba?\(0, 0, 0/);
+		expect(await page.locator("#tabs").evaluate((el) => getComputedStyle(el).backgroundColor)).not.toMatch(/, 0\)$|transparent/);
+		await page.locator(".g-paused").tap();
+		await answer(page, 1, 2);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("Saved");
+		// Requests get through too, for example what someone chose to share.
+		const status = page.waitForResponse((r) => r.url().endsWith("/stats/delete"));
+		await page.getByRole("button", { name: "Done" }).click();
+		await page.goto("/#/settings");
+		await page.getByRole("button", { name: "Averages", exact: true }).click();
+		await page.getByRole("button", { name: "Off", exact: true }).click();
+		expect((await status).ok()).toBe(true);
+		expect(errors).toEqual([]);
+	});
+
+	test("with all storage blocked, a game can still be played", async ({ page }) => {
+		// Settings → Safari → Block All Cookies does this.
+		await page.addInitScript(() => {
+			const refuse = () => {
+				throw new DOMException("The operation is insecure.", "SecurityError");
+			};
+			Object.defineProperty(window, "localStorage", { get: refuse });
+			IDBFactory.prototype.open = refuse;
+		});
+		await page.goto("/");
+		await expect(page.locator("#app")).toContainText("Something went wrong");
+		await page.getByRole("link", { name: "Play anyway" }).click();
+		await start(page).click();
+		await answer(page, 2);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay .hero")).toHaveText("2");
+		await expect(page.locator("#overlay")).toContainText("Could not save this game");
+	});
+});

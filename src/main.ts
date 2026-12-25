@@ -1,5 +1,6 @@
 // Entry point: settings, storage, tabs, hash router, service worker.
 
+import "./old-safari";
 import "./ui/style.css";
 import { kvGet } from "./data/db";
 import { h, mount, toast } from "./ui/dom";
@@ -96,7 +97,7 @@ async function route(): Promise<void> {
 		if (seq === routeSeq && !(view === "home" && offerInstall(games))) offerSharing(games);
 	} catch (e) {
 		console.error(e);
-		mount(root, h("h1", null, "Something went wrong"), h("p", { class: "muted" }, String((e as Error)?.message ?? e)), h("p", null, "Your saved data is untouched. Try reloading."));
+		mount(root, h("h1", null, "Something went wrong"), h("p", { class: "muted" }, String((e as Error)?.message ?? e)), h("p", null, "Your saved data is untouched. Try reloading."), view === "play" ? null : h("a", { class: "btn", href: "#/play" }, "Play anyway"));
 	}
 }
 
