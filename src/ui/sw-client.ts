@@ -13,13 +13,9 @@ export function registerSw(): void {
 	const register = async () => {
 		try {
 			registration = await navigator.serviceWorker.register("sw.js", { scope: "./" });
-			if (registration.waiting) offer(registration.waiting);
-			registration.addEventListener("updatefound", () => {
-				const w = registration!.installing;
-				w?.addEventListener("statechange", () => {
-					if (w.state === "installed" && navigator.serviceWorker.controller) offer(w);
-				});
-			});
+			watch(registration.waiting);
+			watch(registration.installing);
+			registration.addEventListener("updatefound", () => watch(registration!.installing));
 			// Standalone apps can stay open for days: check when brought back.
 			document.addEventListener("visibilitychange", () => {
 				if (document.visibilityState === "visible" && !isPlaying()) void registration?.update().catch(() => {});
@@ -40,7 +36,21 @@ export function registerSw(): void {
 	});
 }
 
-function offer(worker: ServiceWorker): void {
+/**
+ * Offer a new version once it is downloaded. The very first one is not an update, and nothing is active
+ * yet when it arrives. (Whether this page has a controller does not tell them apart: on a busy first
+ * visit, WebKit already has one by the time it reports "installed".)
+ */
+function watch(worker: ServiceWorker | null): void {
+	if (!worker || !registration?.active) return;
+	const check = () => {
+		if (worker.state === "installed") offer();
+	};
+	worker.addEventListener("statechange", check);
+	check();
+}
+
+function offer(): void {
 	if (document.querySelector(".update-bar")) return;
 	const bar = h(
 		"button",
@@ -49,6 +59,9 @@ function offer(worker: ServiceWorker): void {
 			type: "button",
 			onclick: () => {
 				if (isPlaying()) return;
+				// The newest one: another may have replaced it since the button came up.
+				const worker = registration?.waiting;
+				if (!worker) return location.reload(); // another tab has switched to it already
 				updateAccepted = true;
 				worker.postMessage({ type: "SKIP_WAITING" });
 			},

@@ -89,7 +89,8 @@ body.playing {
 }
 
 body.playing #app,
-body.playing #tabs {
+body.playing #tabs,
+body.playing .update-bar {
 	display: none;
 }
 
