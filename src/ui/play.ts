@@ -36,8 +36,10 @@ export function setFinishHandler(fn: (f: Finished) => void): void {
 	onFinish = fn;
 }
 
-let current: { game: Game; config: GameConfig; sampler: Sampler | null; raf: number } | null = null;
+let current: { game: Game; config: GameConfig; sampler: Sampler | null; raf: number; savedAt: number } | null = null;
 let wired = false;
+/** How often a running game saves its answers so far. */
+const DRAFT_EVERY = 5000;
 
 function uuid(): string {
 	return typeof crypto.randomUUID === "function"
@@ -130,7 +132,7 @@ export function startGame(config: GameConfig): void {
 		now: () => performance.now(),
 		wall: () => Date.now(),
 	});
-	current = { game, config, sampler, raf: 0 };
+	current = { game, config, sampler, raf: 0, savedAt: -Infinity };
 	game.start();
 	renderQuestion();
 	renderStatus(true);
@@ -200,6 +202,7 @@ function onInput(): void {
 		if (c.game.state === "over") return end();
 		renderQuestion();
 		renderStatus();
+		if (performance.now() - c.savedAt >= DRAFT_EVERY) saveDraft();
 	} else if (res.kind === "wrong") {
 		if (store.settings.highlightWrong) input.classList.add("wrong");
 		const q = c.game.question;
@@ -225,8 +228,7 @@ function pause(): void {
 	paceAnim?.pause();
 	cancelAnimationFrame(c.raf);
 	$(".g-paused").hidden = false;
-	// Keep what has been answered so far, in case iOS discards the page.
-	void kvSet("draft", draft(c.game, c.config)).catch(() => {});
+	saveDraft();
 }
 
 function resume(): void {
@@ -239,8 +241,14 @@ function resume(): void {
 	loop();
 }
 
-function draft(game: Game, config: GameConfig): { session: SessionRecord; records: QuestionRecord[] } {
-	return { session: buildSession(game, config, true), records: [...game.records] };
+/**
+ * Keep the answers so far, in case the page never comes back. Done during the game and not only when it is
+ * put away, because a page that is closed or killed gets no chance to: WebKit drops what it writes while closing.
+ */
+function saveDraft(): void {
+	const c = current!;
+	c.savedAt = performance.now();
+	void kvSet("draft", { session: buildSession(c.game, c.config, true), records: [...c.game.records] }).catch(() => {});
 }
 
 function buildSession(game: Game, config: GameConfig, interrupted: boolean): SessionRecord {

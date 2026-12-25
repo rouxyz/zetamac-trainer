@@ -47,6 +47,10 @@ export function openDb(): Promise<IDBDatabase> {
 				db.close();
 				dbPromise = null;
 			};
+			// Closed from outside: iOS stops the process behind IndexedDB when it needs the memory. Reopen lazily.
+			db.onclose = () => {
+				dbPromise = null;
+			};
 			resolve(db);
 		};
 		r.onerror = () => {
@@ -189,6 +193,7 @@ export async function kvSet(key: string, value: unknown): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction("kv", "readwrite");
 	tx.objectStore("kv").put(value, key);
+	tx.commit(); // at once: a page that is closing may not get another turn to do it
 	await done(tx);
 }
 

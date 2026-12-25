@@ -76,3 +76,59 @@ test.describe("updates", () => {
 		await expect(page.locator("body")).toHaveAttribute("data-release", "three");
 	});
 });
+
+test.describe("interruptions", () => {
+	test.beforeEach(async ({ page }) => {
+		await page.goto("/");
+	});
+
+	test("a game is saved even if iOS has cut the connection to its storage meanwhile", async ({ page }) => {
+		// iOS stops the process behind IndexedDB when it wants the memory. Every open connection is then
+		// closed from outside, and the page is told with a "close" event.
+		await page.addInitScript(() => {
+			const { open } = IDBFactory.prototype;
+			const connections: IDBDatabase[] = [];
+			IDBFactory.prototype.open = function (...args) {
+				const request = open.apply(this, args);
+				request.addEventListener("success", () => connections.push(request.result));
+				return request;
+			};
+			(window as any).cutStorage = () => {
+				for (const db of connections.splice(0)) {
+					db.close();
+					db.dispatchEvent(new Event("close"));
+				}
+			};
+		});
+		await page.reload();
+		await start(page).click();
+		await answer(page, 3);
+		await page.evaluate(() => (window as any).cutStorage());
+		await answer(page, 2, 3);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("Saved");
+		await expect(page.locator("#overlay")).toContainText("Suggested next");
+		await page.getByRole("button", { name: "Done" }).click();
+		await page.goto("/#/history");
+		await expect(page.locator("#app")).toContainText("Normal · 120 s");
+	});
+
+	test("a game survives the page going away without warning", async ({ page, context }) => {
+		// Swiped away in the app switcher, or stopped for its memory: the page is not told, so it cannot save at that moment.
+		await page.addInitScript(() => {
+			for (const type of ["pagehide", "visibilitychange"]) window.addEventListener(type, (e) => e.stopImmediatePropagation(), true);
+		});
+		await page.reload();
+		await start(page).click();
+		await answer(page, 3);
+		await page.waitForTimeout(5000); // it saves every few seconds
+		await answer(page, 1, 3);
+		await page.waitForTimeout(500);
+		await page.close();
+		const again = await context.newPage();
+		await again.goto("/");
+		await expect(again.locator("#toast")).toContainText("Recovered answers");
+		await again.goto("/#/history");
+		await expect(again.getByRole("link", { name: "interrupted" })).toHaveText(/4$/);
+	});
+});

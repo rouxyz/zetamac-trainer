@@ -57,9 +57,10 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 |---|---|---|---|
 | `sessions` | `id` (UUID) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted and fatigue flags, settings or plan. |
 | `questions` | `"<sessionId>:<idx>"` | `sessionId`, `shownAt` | One `QuestionRecord` per attempted question (see `ADAPTIVE_ENGINE.md` §1). |
-| `kv` | string | – | `settings`, `draft` (answers of a game in progress, written when the app is backgrounded), and with an account `account`, `owner`, `settingsAt` and `deletions`. Only `settings` goes into a backup file. |
+| `kv` | string | – | `settings`, `draft` (answers of a game in progress), and with an account `account`, `owner`, `settingsAt` and `deletions`. Only `settings` goes into a backup file. |
 
 **Storage rules:**
+- **Lost connections.** iOS stops the process behind IndexedDB when it wants the memory, which closes the app's connection for good. The connection's `close` event makes the next read or write open a new one.
 - **Integrity.** A finished game is written in **one transaction** (session plus all its questions), with stable ids. A retry, or importing the same backup twice, can never create duplicates.
 - **Derived data.** Skill ratings, trends, review schedules, forecasts, weekly goals and the problem book are **not stored**. They are recomputed from the history (deterministic replay), so they cannot drift from it.
 - **Schema changes.** Bump `DB_VERSION`, add an `onupgradeneeded` step, and bump `BACKUP_VERSION` if the export shape changes. Import rejects backups from newer versions.
@@ -76,7 +77,8 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
   - the current question is marked unreliable;
   - the answers so far are written as a `draft`.
 
-  If iOS kills the page, the next launch saves the draft as an interrupted session, so completed answers are never lost.
+  If iOS kills the page, the next launch saves the draft as an interrupted session.
+- **Closed or killed without warning.** The draft is also written during a game, with the first answer and then at most every 5 seconds. A page that is being closed cannot be relied on to save: WebKit drops database writes started at that moment. So at most the last few seconds of answers are lost.
 - **Saving.** When a game ends, it is saved with up to 3 retries. The results screen appears immediately and reports whether the save succeeded.
 
 ## iOS input design
@@ -136,7 +138,7 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - **Same-origin GETs** are served cache-first, with a network fallback that also updates the cache.
 - **Lookups** use `ignoreVary`. Hosts often send `Vary: Origin`, and module-script requests carry an `Origin` header, so without it offline loads fail. An e2e test caught this.
 
-**Updates.** A new worker installs and **waits**. The page shows "Update ready — tap to reload", and only that tap posts `SKIP_WAITING`. The page reloads only after the user accepts, never on first install, and the button does nothing during a game. Standalone apps check for updates when brought back to the foreground.
+**Updates.** A new worker installs and **waits**. The page shows "Update ready — tap to reload", and only that tap posts `SKIP_WAITING`. The page reloads only after the user accepts, never on first install, and the button is hidden during a game. Standalone apps check for updates when brought back to the foreground.
 
 ## Performance notes
 
