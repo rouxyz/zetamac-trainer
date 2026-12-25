@@ -2,32 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { type Browser, devices, expect, type Page, test } from "@playwright/test";
 import { makeBackup } from "../src/data/backup";
 import { baseline, simulate } from "../tests/sim";
+import { answer, solve } from "./game";
 import { ACCOUNTS, APP } from "./ports";
-
-function solve(text: string): number {
-	const [a, op, b] = text.trim().split(" ");
-	const x = Number(a);
-	const y = Number(b);
-	switch (op) {
-		case "+":
-			return x + y;
-		case "-":
-			return x - y;
-		case "×":
-			return x * y;
-		case "÷":
-			return x / y;
-	}
-	throw new Error(`cannot parse ${text}`);
-}
-
-async function answer(page: Page, n: number): Promise<void> {
-	for (let i = 0; i < n; i++) {
-		const text = (await page.locator(".g-problem").textContent())!;
-		await page.locator(".g-input").pressSequentially(String(solve(text)));
-		await expect(page.locator(".g-score")).toHaveText(`Score: ${i + 1}`);
-	}
-}
+import { openOwn, serveApp } from "./serve";
 
 test.beforeEach(async ({ page }) => {
 	await page.goto("/");
@@ -123,19 +100,22 @@ test("negative-answer mode shows a sign key that toggles minus", async ({ page }
 });
 
 test("works offline after the first visit", async ({ page, context }) => {
-	await page.evaluate(() => navigator.serviceWorker.ready);
-	await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-	await context.setOffline(true);
+	const server = await serveApp();
+	await openOwn(page, server);
+	// The server really goes away. setOffline is on for the game only, so that the browser says it is offline:
+	// in Playwright's WebKit it blocks pages and modules even when the service worker has them.
+	await server.stop();
 	await page.reload();
 	await expect(page.locator("#tabs")).toContainText("Stats");
+	await context.setOffline(true);
 	await page.getByRole("button", { name: "Start" }).first().click();
 	await answer(page, 3);
 	await page.getByRole("button", { name: "End game" }).click();
 	await expect(page.locator("#overlay")).toContainText("Saved");
 	await page.getByRole("button", { name: "Done" }).click();
-	await page.goto("/#/stats");
-	await expect(page.locator("#app")).toContainText("Games played");
 	await context.setOffline(false);
+	await page.goto(`${server.url}#/stats`);
+	await expect(page.locator("#app")).toContainText("Games played");
 });
 
 test("adaptive engine: calibration first, then explained sessions", async ({ page }) => {

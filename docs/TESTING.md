@@ -35,7 +35,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected; skill tags are recomputed. |
 
-**End-to-end tests: `e2e/`, Playwright, Chromium with iPhone 15 Pro emulation.** They cover:
+**End-to-end tests: `e2e/`, Playwright, in Chromium and in WebKit (Safari's engine), both with iPhone 15 Pro emulation.** Every test runs in both; `npx playwright test --project=webkit` runs one of them. Both need installing once: `npx playwright install chromium webkit`. They cover:
 - a quick-start game: the input is focused, answers auto-advance, it saves, appears in History and survives a reload;
 - wrong-answer highlight, and that a game never shows the answer;
 - a custom 5-second countdown ending the game;
@@ -53,7 +53,9 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - counting players: exactly what is sent, a new number each day, leaving and coming back as the same visitor, and "Leave me out" stopping it;
 - the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app.
 
-**Not covered by automation:** real WebKit and iOS behaviour. That means the system keyboard, Home Screen install, iOS storage policy and suspension. Use the checklist below.
+**Not covered by automation:** iOS itself. The WebKit here is Safari's engine built for Linux (or your computer), so there is no system keyboard, Home Screen install, iOS storage policy or suspension. Use the checklist below.
+
+**Where the WebKit in Playwright gets in the way of a test:** while `context.setOffline(true)` is on, it refuses to load pages and modules even when the service worker has them. To test offline loading, stop a server for real (`e2e/serve.ts`).
 
 ## Manual checklist: real iPhone, Safari and Home Screen
 

@@ -93,8 +93,8 @@ npm run server       # account server on this computer, http://localhost:8799 (d
 npm run typecheck
 npm run build        # → dist/
 npm run preview      # serve dist/ at http://localhost:4173 (service worker active)
-npx playwright install chromium   # once, for end-to-end tests
-npm run test:e2e     # builds, serves, runs Playwright (iPhone 15 Pro emulation)
+npx playwright install chromium webkit   # once, for end-to-end tests
+npm run test:e2e     # builds, serves, runs Playwright (iPhone 15 Pro emulation, both browsers)
 npm run check        # everything above
 ```
 
