@@ -4,8 +4,9 @@
 // Rebuilt by replaying the history, like everything else.
 
 import { bucketOf } from "../core/buckets";
+import { median } from "../core/stats";
 import type { Op, QuestionRecord } from "../core/types";
-import { type PaceModel, wasSlow } from "./pace";
+import { type PaceModel, timedAnswers, typicalMs } from "./pace";
 import { addDays, startOfDay } from "./trajectory";
 
 /** Days until the next check after 0, 1, 2 successes (tunable). */
@@ -36,9 +37,34 @@ export interface Deck {
 	cleared: number;
 }
 
+/** Answers a day needs before it says how fast the user was then. */
+const DAY_MIN = 20;
+
+/**
+ * How long each answer took, as a multiple of what was usual for the user at the time. The pace model
+ * describes them now, and someone who has become much faster would otherwise find nearly everything from
+ * their first weeks in the book. A day that was faster than the model counts as normal.
+ */
+function slowness(m: PaceModel, questions: readonly QuestionRecord[]): Map<QuestionRecord, number> {
+	const out = new Map(timedAnswers(questions).map((q) => [q, q.rtMs! / typicalMs(m, q)]));
+	const days = new Map<number, QuestionRecord[]>();
+	for (const q of out.keys()) {
+		const d = startOfDay(q.shownAt);
+		if (!days.has(d)) days.set(d, []);
+		days.get(d)!.push(q);
+	}
+	let usual = 1;
+	for (const qs of days.values()) {
+		if (qs.length >= DAY_MIN) usual = Math.max(1, median(qs.map((q) => out.get(q)!)));
+		for (const q of qs) out.set(q, out.get(q)! / usual);
+	}
+	return out;
+}
+
 /** `questions` in time order. */
 export function buildDeck(m: PaceModel, questions: readonly QuestionRecord[]): Deck {
 	const items = new Map<string, DeckItem>();
+	const slow = slowness(m, questions);
 	let cleared = 0;
 	for (const q of questions) {
 		if (!q.solved && q.wrong.length === 0) continue;
@@ -47,7 +73,7 @@ export function buildDeck(m: PaceModel, questions: readonly QuestionRecord[]): D
 		const today = startOfDay(q.shownAt);
 		const wrong = !q.firstTryCorrect;
 		const it = items.get(key);
-		if (wrong || wasSlow(m, q)) {
+		if (wrong || (slow.get(q) ?? 0) > 1.6) {
 			items.set(key, {
 				op: q.op,
 				a: q.a,
@@ -58,7 +84,7 @@ export function buildDeck(m: PaceModel, questions: readonly QuestionRecord[]): D
 				misses: (it?.misses ?? 0) + 1,
 				last: q.shownAt,
 			});
-		} else if (it && today >= it.due && !wasSlow(m, q, 1.3)) {
+		} else if (it && today >= it.due && !((slow.get(q) ?? 0) > 1.3)) {
 			it.step++;
 			it.last = q.shownAt;
 			if (it.step >= GAPS.length) {

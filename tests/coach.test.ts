@@ -218,6 +218,18 @@ describe("problem book", () => {
 		expect(problemKey(makeQuestion("mul", 48, 7))).toBe(problemKey(q));
 		expect(problemKey(makeQuestion("sub", 48, 7))).not.toBe(problemKey(makeQuestion("sub", 7, 48)));
 	});
+
+	it("judges an old answer by the pace the user had then, not by how fast they are now", () => {
+		const usual = play(baseline, [0]).qs.filter((x) => x.solved && x.reliable && x.firstTryCorrect).slice(0, 40);
+		expect(usual).toHaveLength(40);
+		// Forty problems at a steady pace: twice the time on day 0, the present time on day 30.
+		const day = (n: number, factor: number) => usual.map((x, i) => ({ ...x, id: `${n}:${i}`, shownAt: addDays(MON, n) + DAY / 2 + i * 1000, rtMs: Math.round(factor * typicalMs(m, x)) }));
+		const early = day(0, 2);
+		expect(buildDeck(m, [...early, ...day(30, 1)]).items.size).toBe(0);
+		// One that was slow even for that day is still kept.
+		early[7] = { ...early[7], rtMs: early[7].rtMs! * 2 };
+		expect([...buildDeck(m, [...early, ...day(30, 1).filter((_, i) => i !== 7)]).items.keys()]).toEqual([problemKey(early[7])]);
+	});
 });
 
 describe("coach", () => {

@@ -195,7 +195,7 @@ In order:
 
 ### 6.4 Problem book (`deck.ts`)
 
-Every Normal-range problem you miss or are clearly slow on is kept. It can return from the next day, then 3 and 7 days after each clean answer. Three clean answers on separate days clear it; a miss starts it again. × and ÷ problems come first, because a Normal game draws them from a pool nine times smaller than + and −.
+Every Normal-range problem you miss or are clearly slow on is kept. Slow means over 1.6× your usual time for that problem **at the time**, so getting faster does not fill the book with old answers. It can return from the next day, then 3 and 7 days after each clean answer. Three clean answers on separate days clear it; a miss starts it again. × and ÷ problems come first, because a Normal game draws them from a pool nine times smaller than + and −.
 
 ### 6.5 What the simulations say
 
