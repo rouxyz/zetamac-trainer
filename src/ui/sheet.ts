@@ -1,5 +1,6 @@
 // Sheets: panels that come up by themselves to explain or ask something, such as the
-// Home Screen guide. Never over a game, one at a time, and at most twice each.
+// Home Screen guide. Never before the first game of a visit or over a game, one a
+// visit, and at most twice each.
 
 import { h } from "./dom";
 import { isPlaying } from "./play";
@@ -52,13 +53,25 @@ export function reminder(key: string): Reminder {
 	};
 }
 
+/** Since the app was opened: whether a game has been played, and whether a sheet has come up by itself. */
+let played = false;
+let shown = false;
+/** Call when a game ends. Until then nothing gets between opening the app and playing. */
+export function gamePlayed(): void {
+	played = true;
+}
+
 let timer = 0;
 /** Open a sheet in a moment, unless the person has moved on or started a game by then. */
 export function openSoon(open: () => void): void {
+	if (!played || shown) return;
 	clearTimeout(timer);
 	const page = location.hash;
 	timer = window.setTimeout(() => {
-		if (location.hash === page && typeof HTMLDialogElement !== "undefined" && !isPlaying() && document.getElementById("overlay")!.hidden && !document.querySelector("dialog[open]")) open();
+		if (location.hash === page && typeof HTMLDialogElement !== "undefined" && !isPlaying() && document.getElementById("overlay")!.hidden && !document.querySelector("dialog[open]")) {
+			shown = true;
+			open();
+		}
 	}, 900);
 }
 

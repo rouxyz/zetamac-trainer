@@ -9,6 +9,7 @@ import { showResults } from "./ui/results";
 import { startAccount } from "./account/account";
 import { startCounting } from "./account/count";
 import { offerSharing } from "./ui/sharing";
+import { gamePlayed } from "./ui/sheet";
 import { data, loadSettings } from "./ui/store";
 import { registerSw } from "./ui/sw-client";
 import { renderAccount, watchSync } from "./ui/views/account";
@@ -90,7 +91,7 @@ async function route(): Promise<void> {
 			default:
 				await renderHome(root);
 		}
-		// One thing at a time, and only on pages where people are about to start something.
+		// One thing at a time, only after a game, and only on pages where people are about to start something.
 		if (!["home", "play", "train"].includes(view)) return;
 		const games = await data().then((d) => d.sessions.length, () => 0);
 		if (seq === routeSeq && !(view === "home" && offerInstall(games))) offerSharing(games);
@@ -108,8 +109,15 @@ async function boot(): Promise<void> {
 	}
 	// Before the first page is drawn, so it knows whether this device is logged in.
 	await startAccount().catch((e) => console.error("account load failed", e));
-	setFinishHandler((f) => showResults(f, () => void route()));
-	window.addEventListener("hashchange", () => void route());
+	setFinishHandler((f) => {
+		if (f.records.length) gamePlayed();
+		showResults(f, () => void route());
+	});
+	window.addEventListener("hashchange", () => {
+		// A link in a sheet over the results, or the back button: go there, not underneath.
+		document.getElementById("overlay")!.hidden = true;
+		void route();
+	});
 	try {
 		if (await recoverDraft(() => kvGet("draft"))) toast("Recovered answers from an unfinished game");
 	} catch (e) {
