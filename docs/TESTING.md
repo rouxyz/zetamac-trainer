@@ -30,6 +30,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | `server.test.ts` | **Account server** over SQLite: unique names, right and wrong passwords, one try per captcha, guessing limits, password change, deletion, separate accounts, paging, malformed uploads, other sites. |
 | | **Counting players:** once a day each even if an answer is lost, daily, weekly and monthly numbers that match the truth over 75 simulated days, no trace of a device after two days, and limits. |
 | `share.test.ts` | **Sharing:** averages and whole games contain only the documented fields, every kind of game the app can make is accepted by the server unchanged, and a backup file cannot switch sharing on. |
+| `firstGames.test.ts` | **First games:** when the short game is offered, when the usual screens take over, how a score is compared, and which problems are picked for a second look. |
 | `install.test.ts` | The **Home Screen guide** picks the right steps for 17 kinds of browser. |
 | `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes and hundreds of random steps. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves; deleting one session; reset statistics vs reset all. |
@@ -49,9 +50,10 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - a coach session: pace bar, first step after a miss, the miss coming back, and the report;
 - standard games showing none of that help;
 - sharing: nothing sent while off, the exact content shown, no log-in, ids or dates attached, once a day, deleted when choosing less, and switching off on one device reaches another that was offline;
-- being asked about sharing: only after the second game, never over a game or its results, after the Home Screen guide, final once answered, and nothing sent before that;
+- being asked about sharing: only after the second game, never over a game or its results, not on the same visit as the Home Screen guide, final once answered, and nothing sent before that;
 - counting players: exactly what is sent, a new number each day, leaving and coming back as the same visitor, and "Leave me out" stopping it;
-- the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app.
+- the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app;
+- the first visit (`first-visit.spec.ts`): one tap to a 30-second game with nothing in the way, the first results, the next day, being offered smaller numbers, a short screen inside another app, and a browser that blocks storage.
 
 **Not covered by automation:** real WebKit and iOS behaviour. That means the system keyboard, Home Screen install, iOS storage policy and suspension. Use the checklist below.
 
@@ -60,8 +62,15 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 Record the date, iOS version and result for each item.
 
 **Install and offline:**
-- [ ] In a fresh Safari tab the Home Screen guide comes up, and its button names match what Safari shows. Follow it. The icon and name are right, and the app opens full-screen with a black status bar.
+- [ ] In a fresh Safari tab, play a game and tap Done: the Home Screen guide comes up, and its button names match what Safari shows. Follow it. The icon and name are right, and the app opens full-screen with a black status bar.
 - [ ] Turn on Airplane mode, then cold-launch the app: it opens, and a game can be played and saved.
+
+**First visit from another app** (send yourself the link in TikTok, Instagram and X, on an iPhone and on Android):
+- [ ] Both buttons that start a game are visible without scrolling, and one tap opens the number pad with the question and the answer box above it.
+- [ ] A tap meant for the number pad as time runs out does not press "Play again".
+- [ ] After the game, "Open Zetadrill in Safari/Chrome instead" is visible, the steps match that app's menu, and "Copy link" works.
+- [ ] Close the app completely and open the link there again the next day: note whether the games are still there.
+- [ ] Android: note what the back button does during a game and on the results.
 
 **Game layout and keyboard:**
 - [ ] Tap Start: the number pad opens immediately (no second tap). The layout matches the reference: Time, Score, problem and Answer box centred above the keypad.
