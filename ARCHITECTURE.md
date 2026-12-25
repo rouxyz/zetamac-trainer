@@ -102,6 +102,8 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - Only games the user deleted are deleted elsewhere. The ids are recorded in the same transaction as the deletion. Any other missing game is fetched again.
 - A deleted game stays deleted, even if an old device still has a copy. Importing it from a backup brings it back on that device only.
 
+- An item that cannot be read is skipped and noted. It may come from a newer version of the app (a new kind of game, say), so everything is looked through again after an update.
+
 `tests/sync.test.ts` runs three devices through hundreds of random steps with lost requests, lost answers and crashes.
 
 **When.** After each game, on opening or returning to the app, on reconnecting, and never during a game.

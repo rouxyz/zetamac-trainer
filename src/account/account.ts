@@ -5,7 +5,7 @@ import { validateSettings } from "../core/generate";
 import type { GameSettings, QuestionRecord } from "../core/types";
 import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, deletions, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, sessionIds } from "../data/db";
 import { isPlaying } from "../ui/play";
-import { adoptSettings, DEFAULT_SETTINGS, invalidate, loadSettings, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
+import { adoptSettings, APP_VERSION, DEFAULT_SETTINGS, invalidate, loadSettings, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
 import { deriveKeys, newDataKey, normaliseUsername, rewrapDataKey, sameKey, supported, unwrapDataKey } from "./crypto";
 import { setShareLevel, shareIfDue, withdrawLater } from "./share";
@@ -120,7 +120,7 @@ export function syncNow(): Promise<void> {
 				const token = a?.token;
 				if (!token) continue; // logged out in another tab
 				try {
-					await sync(a.sync, a.key, token, local(token, () => (received = true)), call);
+					await sync(a.sync, a.key, token, local(token, () => (received = true)), call, APP_VERSION);
 					const now = await stillOn(token);
 					now.lastSync = Date.now();
 					await kvSet("account", now);

@@ -8,11 +8,15 @@
 
 import { makeBackup, parseBackup } from "../data/backup";
 import type { QuestionRecord, SessionRecord } from "../core/types";
-import type { Call } from "./api";
+import { ApiError, type Call } from "./api";
 import { openItem, sealItem } from "./crypto";
 
 /** Must not exceed MAX_PUSH in server/accounts.ts. */
 const PUSH = 40;
+/** No more games go into a request once it is this long: with one more of the longest kind it stays under MAX_BODY there. */
+const PUSH_SIZE = 1_200_000;
+/** MAX_BLOB there. A game gets near it only after about an hour. */
+const LONGEST = 200_000;
 const SETTINGS_ID = "settings";
 
 export interface SyncState {
@@ -20,8 +24,14 @@ export interface SyncState {
 	cursor: number;
 	/** Ids of games that exist both here and on the server. */
 	known: string[];
-	/** Time stamp of the settings last sent or received. */
+	/** Time stamp of the settings that the server has. */
 	settingsAt: number;
+	/**
+	 * The version of the app that met items it could not read, null if there were none. They may be
+	 * from a newer version, so everything is fetched again after an update. Missing in states saved
+	 * before this was noted; those are looked through once as well.
+	 */
+	unread?: string | null;
 }
 
 export interface SharedSettings {
@@ -60,7 +70,7 @@ interface Page {
 	more: boolean;
 }
 
-export const freshState = (): SyncState => ({ cursor: 0, known: [], settingsAt: 0 });
+export const freshState = (): SyncState => ({ cursor: 0, known: [], settingsAt: 0, unread: null });
 
 /** Same checks as importing a backup file: a damaged item is skipped, never stored. */
 function valid(x: unknown, id: string): Game | null {
@@ -70,9 +80,9 @@ function valid(x: unknown, id: string): Game | null {
 	return r.ok ? { session: r.sessions[0], questions: r.questions } : null;
 }
 
-export async function sync(state: SyncState, key: CryptoKey, token: string, local: Local, call: Call): Promise<{ state: SyncState; received: boolean }> {
+export async function sync(state: SyncState, key: CryptoKey, token: string, local: Local, call: Call, app: string): Promise<{ state: SyncState; received: boolean }> {
 	let received = false;
-	let { cursor, settingsAt } = state;
+	let { cursor, settingsAt, unread } = state;
 	let here = new Set(await local.ids());
 	let known = new Set(state.known);
 	const meant = new Set(await local.deletions());
@@ -81,8 +91,12 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 		known = new Set([...known].filter((id) => here.has(id)));
 		cursor = 0;
 	}
+	if (unread !== null && unread !== app) {
+		unread = null;
+		cursor = 0;
+	}
 	const save = () => {
-		state = { cursor, known: [...known], settingsAt };
+		state = { cursor, known: [...known], settingsAt, unread };
 		return local.saveState(state);
 	};
 
@@ -98,13 +112,15 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 					await local.applySettings(s);
 					received = true;
 				}
-				if (s) settingsAt = Math.max(settingsAt, s.at);
+				// Older than ours if two devices sent theirs at the same moment: then ours goes again.
+				if (typeof s?.at === "number") settingsAt = s.at;
 			} else if (it.blob === null) gone.push(it.id);
 			else if (deleted.has(it.id)) continue; // about to be deleted there too
 			else if (it.blob === undefined || here.has(it.id)) known.add(it.id);
 			else {
 				const g = valid(await openItem(key, it.id, it.blob).catch(() => null), it.id);
 				if (g) games.push(g);
+				else unread = app;
 			}
 		}
 		if (games.length) await local.add(games);
@@ -136,9 +152,21 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 	const mine = await local.settings();
 	if (mine.at > settingsAt) out.push({ id: SETTINGS_ID, blob: await sealItem(key, SETTINGS_ID, mine) });
 	const fresh = [...here].filter((id) => !known.has(id));
+	let tooLong = false;
 	while (out.length || fresh.length) {
 		const batch = out.splice(0, PUSH);
-		for (const g of await local.load(fresh.splice(0, PUSH - batch.length))) batch.push({ id: g.session.id, blob: await sealItem(key, g.session.id, g) });
+		const games = await local.load(fresh.splice(0, PUSH - batch.length));
+		for (let size = 0; games.length && size < PUSH_SIZE; ) {
+			const g = games.shift()!;
+			const blob = await sealItem(key, g.session.id, g);
+			if (blob.length > LONGEST) {
+				tooLong = true;
+				continue;
+			}
+			batch.push({ id: g.session.id, blob });
+			size += blob.length;
+		}
+		fresh.unshift(...games.map((g) => g.session.id));
 		if (batch.length === 0) continue;
 		const page = await call<Page>("/sync", { since: cursor, push: batch }, token);
 		for (const b of batch) {
@@ -158,5 +186,7 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 			more = p.more;
 		}
 	}
+	// Said only now, so that everything else is safe in the account first.
+	if (tooLong) throw new ApiError("too_long");
 	return { state, received };
 }

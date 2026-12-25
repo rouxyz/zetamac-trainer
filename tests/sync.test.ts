@@ -1,7 +1,7 @@
 // Two or more simulated devices against the real server code, with real encryption.
 // The one rule that matters: no game is ever lost unless the user deleted it.
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { localDatabase } from "../server/dev";
 import { createWorker, type Env } from "../server/accounts";
 import { ApiError, type Call } from "../src/account/api";
@@ -9,6 +9,13 @@ import { deriveKeys, type Keys, newDataKey, openItem, rewrapDataKey, sealItem, u
 import { freshState, type Game, type Local, type SharedSettings, sync, type SyncState } from "../src/account/sync";
 import { seeded } from "../src/core/generate";
 import { baseline, simulate } from "./sim";
+
+/** Stands in for an app from before a kind of game was added: it cannot make sense of any that are not in `reads`. */
+const old = vi.hoisted(() => ({ reads: null as string[] | null }));
+vi.mock("../src/data/backup", async (original) => {
+	const real = await original<typeof import("../src/data/backup")>();
+	return { ...real, parseBackup: (text: string) => (old.reads && !old.reads.some((id) => text.includes(`"${id}"`)) ? { ok: false, error: "bad mode" } : real.parseBackup(text)) };
+});
 
 const game = (seed: number, count = 6): Game => {
 	const r = simulate(baseline, { start: 1_750_000_000_000 + seed * 1e6, count, seed });
@@ -49,6 +56,7 @@ class Device implements Local {
 	shared: SharedSettings = { at: 0, values: {} };
 	deleted: string[] = [];
 	crashOnSave = false;
+	version = "1.0";
 	private c: Cloud;
 	constructor(c: Cloud) {
 		this.c = c;
@@ -61,7 +69,7 @@ class Device implements Local {
 		this.deleted.push(id);
 	}
 	async sync() {
-		return (await sync(this.state, this.c.key, this.c.token, this, this.c.call)).received;
+		return (await sync(this.state, this.c.key, this.c.token, this, this.c.call, this.version)).received;
 	}
 	names = () => [...this.games.keys()].sort();
 	ids = async () => [...this.games.keys()];
@@ -223,6 +231,69 @@ describe("syncing devices", () => {
 		await a.sync();
 		await b.sync();
 		expect([a.shared, b.shared]).toEqual([b.shared, { at: 30, values: { daysPerWeek: 6 } }]);
+	});
+
+	it("two devices that send their settings at the same moment end up with the newer ones", async () => {
+		const c = await cloud();
+		const b = new Device(c);
+		// b's whole sync falls between a's fetching and a's sending, so a's older settings land on top.
+		let first = true;
+		const call: Call = async (path, body, token) => {
+			if (first && (body as { push?: unknown }).push) {
+				first = false;
+				await b.sync();
+			}
+			return c.call(path, body, token);
+		};
+		const a = new Device({ ...c, call });
+		a.shared = { at: 20, values: { daysPerWeek: 2 } };
+		b.shared = { at: 30, values: { daysPerWeek: 6 } };
+		await a.sync();
+		await b.sync();
+		await b.sync();
+		await a.sync();
+		expect([a.shared.at, b.shared.at]).toEqual([30, 30]);
+	});
+
+	it("games from a newer version of the app appear once this device is updated too", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		const [plain, daily] = [game(1), game(2)];
+		a.play(plain, daily);
+		await a.sync();
+		old.reads = [plain.session.id];
+		await b.sync();
+		await b.sync();
+		expect(b.names()).toEqual([plain.session.id]);
+		old.reads = null;
+		b.version = "1.1";
+		await b.sync();
+		expect(b.names()).toEqual(a.names());
+		// Only once, and only after an update.
+		const before = c.net.calls;
+		await b.sync();
+		b.version = "1.2";
+		await b.sync();
+		expect([c.net.calls - before, b.state.cursor]).toEqual([2, 2]);
+	});
+
+	it("sends any number of long games", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		const long = game(1, 1000);
+		a.play(...Array.from({ length: 40 }, (_, n) => ({ session: { ...long.session, id: `long${n}` }, questions: long.questions.map((q) => ({ ...q, id: `long${n}:${q.idx}`, sessionId: `long${n}` })) })));
+		await a.sync();
+		await b.sync();
+		expect(b.names()).toEqual(a.names());
+	});
+
+	it("one game that is too long for the server does not hold up the rest, and is not taken for synced", async () => {
+		const c = await cloud();
+		const [a, b] = [new Device(c), new Device(c)];
+		a.play(game(1, 4500), game(2), game(3)); // an hour at 75 a minute
+		await expect(a.sync()).rejects.toMatchObject({ code: "too_long" });
+		await b.sync();
+		expect(b.names()).toEqual([...a.games.values()].filter((g) => g.questions.length < 4500).map((g) => g.session.id).sort());
 	});
 
 	it("skips a damaged item and still delivers the rest", async () => {
