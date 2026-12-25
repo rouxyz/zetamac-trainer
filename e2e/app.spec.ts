@@ -328,6 +328,62 @@ test.describe("accounts", () => {
 		await other.context().close();
 	});
 
+	test("a game played on after a second window opened is whole on every device, and there once", async ({ page, context, browser }) => {
+		const name = uniqueName();
+		await page.goto("/#/account");
+		await fillSignUp(page, name);
+		await expect(page.locator("#app")).toContainText("Up to date");
+		const turn = (state: string) =>
+			page.evaluate((s) => {
+				Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+				document.dispatchEvent(new Event("visibilitychange"));
+			}, state);
+		const scores = async (p: Page) => {
+			await p.goto(`${APP}/#/history`);
+			await p.reload();
+			await expect(games(p).first()).toBeVisible();
+			return games(p).evaluateAll((links) => links.map((a) => Number(a.lastElementChild!.textContent)).sort());
+		};
+
+		// The second window recovers what there is so far. It syncs that before the first one goes on, or only after it has finished.
+		for (const [first, more, late] of [[3, 2, false], [2, 5, true]] as const) {
+			await page.goto("/#/home");
+			await page.getByRole("button", { name: "Start" }).first().click();
+			await answer(page, first);
+			await turn("hidden");
+			const second = await context.newPage();
+			await second.addInitScript((late) => {
+				const { fetch } = window;
+				(window as any).held = late;
+				window.fetch = (url, init) => ((window as any).held && String(url).endsWith("/sync") ? Promise.reject(new TypeError("held back")) : fetch(url, init));
+			}, late);
+			await second.goto("/");
+			await expect(second.locator("#toast")).toContainText("Recovered answers");
+			if (!late) await synced(second);
+			await turn("visible");
+			await page.locator(".g-paused").click();
+			await answer(page, more, first);
+			await page.getByRole("button", { name: "End game" }).click();
+			await expect(page.locator("#overlay")).toContainText("Saved");
+			await page.getByRole("button", { name: "Done" }).click();
+			await second.evaluate(() => void ((window as any).held = false));
+			await synced(second);
+			await second.close();
+			await synced(page);
+		}
+		expect(await scores(page)).toEqual([5, 7]);
+		const other = await (await browser.newContext()).newPage();
+		await other.goto(APP);
+		await other.goto(`${APP}/#/account/login`);
+		await other.getByLabel("Username").fill(name);
+		await other.getByLabel("Password", { exact: true }).fill(PASSWORD);
+		await other.locator("form").getByRole("button", { name: "Log in" }).click();
+		await expect(other.locator("#app h1")).toHaveText(name);
+		await expect(other.locator("#app")).toContainText("Up to date");
+		expect(await scores(other)).toEqual([5, 7]);
+		await other.context().close();
+	});
+
 	test("sign-up checks the form, the letters and the name; a wrong password is refused", async ({ page }) => {
 		const name = uniqueName();
 		await page.goto("/#/account");

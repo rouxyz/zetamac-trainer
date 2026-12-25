@@ -2,10 +2,9 @@
 
 import "./old-safari";
 import "./ui/style.css";
-import { kvGet } from "./data/db";
 import { h, mount, toast } from "./ui/dom";
 import { offerInstall } from "./ui/install";
-import { isPlaying, recoverDraft, setFinishHandler } from "./ui/play";
+import { isPlaying, recoverDrafts, setFinishHandler } from "./ui/play";
 import { showResults } from "./ui/results";
 import { startAccount } from "./account/account";
 import { startCounting } from "./account/count";
@@ -115,7 +114,7 @@ async function boot(): Promise<void> {
 	setFinishHandler((f) => showResults(f, () => void route()));
 	window.addEventListener("hashchange", () => void route());
 	try {
-		if (await recoverDraft(() => kvGet("draft"))) toast("Recovered answers from an unfinished game");
+		if (await recoverDrafts()) toast("Recovered answers from an unfinished game");
 	} catch (e) {
 		console.error("draft recovery failed", e);
 	}

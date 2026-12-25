@@ -150,6 +150,66 @@ test.describe("interruptions", () => {
 		await expect(again.getByRole("link", { name: "interrupted" })).toHaveText(/4$/);
 	});
 
+	test("two tabs with a game each keep both, if iOS ends them", async ({ page, context }) => {
+		const hide = (p: Page) => p.evaluate(() => void window.dispatchEvent(new Event("pagehide")));
+		await start(page).click();
+		await answer(page, 3);
+		await hide(page);
+		const second = await context.newPage();
+		await second.goto("/");
+		await start(second).click();
+		await answer(second, 2);
+		await hide(second);
+		// Back in the first tab for one more answer.
+		await page.locator(".g-paused").click();
+		await answer(page, 1, 3);
+		await hide(page);
+		await page.waitForTimeout(300);
+		await page.close();
+		await second.close();
+		const again = await context.newPage();
+		await again.goto("/#/history");
+		await expect(again.locator("#toast")).toContainText("Recovered answers");
+		await expect(again.getByRole("link", { name: "interrupted" })).toHaveText([/2$|4$/, /2$|4$/]);
+		const scores = await again.getByRole("link", { name: "interrupted" }).evaluateAll((links) => links.map((a) => a.lastElementChild!.textContent).sort());
+		expect(scores).toEqual(["2", "4"]);
+	});
+
+	test("a game that the version before this one left unfinished is recovered", async ({ page, context }) => {
+		await start(page).click();
+		await answer(page, 3);
+		await page.evaluate(() => void window.dispatchEvent(new Event("pagehide")));
+		await page.waitForTimeout(300);
+		// It kept one draft for all games.
+		await page.evaluate(
+			() =>
+				new Promise<void>((done) => {
+					const open = indexedDB.open("zetadrill");
+					open.onsuccess = () => {
+						const t = open.result.transaction("kv", "readwrite");
+						const kv = t.objectStore("kv");
+						const keys = kv.getAllKeys(IDBKeyRange.bound("draft:", "draft:\uffff"));
+						keys.onsuccess = () => {
+							const draft = kv.get(keys.result[0]);
+							draft.onsuccess = () => {
+								kv.put(draft.result, "draft");
+								kv.delete(keys.result[0]);
+							};
+						};
+						t.oncomplete = () => {
+							open.result.close();
+							done();
+						};
+					};
+				}),
+		);
+		await page.close();
+		const again = await context.newPage();
+		await again.goto("/#/history");
+		await expect(again.locator("#toast")).toContainText("Recovered answers");
+		await expect(again.getByRole("link", { name: "interrupted" })).toHaveText(/3$/);
+	});
+
 	test("an app left open overnight shows the new day when it comes back", async ({ page }) => {
 		// Home Screen apps stay in memory for days, so there may be no fresh start to do this.
 		await page.addInitScript(() => {

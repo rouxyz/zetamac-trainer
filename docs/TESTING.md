@@ -45,7 +45,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - export → reset → import (replace) restoring the data;
 - every tab rendering without errors;
 - the Progress page, and the forecast moving with the planned days per week;
-- accounts, with two browsers as two devices: sign-up checks, log-in, games and deletions crossing over, password change, log-out and account deletion;
+- accounts, with two browsers as two devices: sign-up checks, log-in, games and deletions crossing over, a game played on after a second window recovered part of it, password change, log-out and account deletion;
 - a coach session: pace bar, first step after a miss, the miss coming back, and the report;
 - standard games showing none of that help;
 - sharing: nothing sent while off, the exact content shown, no log-in, ids or dates attached, once a day, deleted when choosing less, and switching off on one device reaches another that was offline;
@@ -55,7 +55,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 
 `e2e/ios.spec.ts` brings about what tends to go wrong on an iPhone, and runs in both browsers too:
 - **updates:** a new version is offered and loads with one tap, also when a second one arrives first; never on a first visit, never over a game;
-- **interruptions:** putting the app away pauses the game and one tap carries on; answers survive leaving for another site and the page being killed without warning; a game is saved although the connection to the storage was cut; a new day is noticed without a restart;
+- **interruptions:** putting the app away pauses the game and one tap carries on; answers survive leaving for another site and the page being killed without warning, also with a game in each of two tabs; a game is saved although the connection to the storage was cut; a new day is noticed without a restart;
 - **keyboard:** every way into a game focuses the answer box inside the tap itself; the game fits above the keyboard, also with the phone on its side; the ± key works by touch;
 - **older or restricted Safari:** the functions Safari 15.0 lacks are taken away, and all storage is blocked;
 - **export** through the share sheet.
