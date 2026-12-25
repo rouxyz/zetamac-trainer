@@ -1,6 +1,7 @@
 // JSON export / import with strict validation. Import never partially applies:
 // the whole file is validated first, then written in a single transaction.
 
+import { NORMAL, validateSettings } from "../core/generate";
 import { classify } from "../core/skills";
 import type { Op, QuestionRecord, SessionRecord } from "../core/types";
 
@@ -88,7 +89,20 @@ function validSession(s: unknown): string | null {
 	if (s.durationSec !== null && !isNum(s.durationSec)) return "bad durationSec";
 	if (typeof s.interrupted !== "boolean" || typeof s.fatigue !== "boolean") return "bad flags";
 	if (typeof s.label !== "string") return "bad label";
+	// What History reads from it.
+	if (s.plan !== null && s.plan !== undefined && !(isObj(s.plan) && Array.isArray(s.plan.reasons) && Array.isArray(s.plan.components))) return "bad plan";
 	return null;
+}
+
+/** The rules for a game, if the file has any: with bad ones no game could be started. */
+function badGameRules(settings: Record<string, unknown>): boolean {
+	const app = settings.settings as { game?: unknown } | undefined;
+	if (app?.game === undefined) return false;
+	try {
+		return !isObj(app.game) || validateSettings({ ...NORMAL, ...app.game }) !== null;
+	} catch {
+		return true; // not even the right shape
+	}
 }
 
 export type ImportResult =
@@ -119,6 +133,8 @@ export function parseBackup(text: string): ImportResult {
 		const e = validQuestion(data.questions[i], sessionIds);
 		if (e) return { ok: false, error: `Question ${i + 1}: ${e}.` };
 	}
+	const settings = isObj(data.settings) ? onlySettings(data.settings) : {};
+	if (badGameRules(settings)) return { ok: false, error: "The game settings in the file are not valid." };
 	const questions = (data.questions as QuestionRecord[]).map((q) => ({
 		...q,
 		skills: classify(q.op, q.a, q.b),
@@ -128,6 +144,6 @@ export function parseBackup(text: string): ImportResult {
 		ok: true,
 		sessions: data.sessions as SessionRecord[],
 		questions,
-		settings: isObj(data.settings) ? onlySettings(data.settings) : {},
+		settings,
 	};
 }

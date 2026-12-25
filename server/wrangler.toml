@@ -11,6 +11,11 @@ enabled = true
 [observability.logs]
 invocation_logs = false
 
+# Soon after midnight UTC: deletes what is out of date (accounts.ts, `scheduled`). Twice, in
+# case one fails. It must have run by 01:00 for README.md's "within two days" to be true.
+[triggers]
+crons = ["11,41 0 * * *"]
+
 [vars]
 ORIGINS = "https://rouxyz.github.io"
 MAX_USERS = "200"

@@ -100,6 +100,39 @@ test("countdown ends the game on time with a custom duration", async ({ page }) 
 	await page.getByRole("button", { name: "Done" }).click();
 });
 
+test("a key pressed at the very moment time runs out still ends the game normally", async ({ page }) => {
+	await page.getByRole("button", { name: "Start" }).first().click();
+	await answer(page, 2);
+	// The key arrives after the deadline but before the next frame, where the clock is normally checked.
+	await page.evaluate(() => {
+		const real = performance.now.bind(performance);
+		performance.now = () => real() + 121_000;
+		const input = document.querySelector<HTMLInputElement>(".g-input")!;
+		input.value = "1";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await expect(page.locator("#overlay .hero")).toHaveText("2", { timeout: 3000 });
+	await expect(page.locator("#overlay")).toContainText("Saved.");
+});
+
+test("what is typed while the game is paused is not left behind in the answer box", async ({ page }) => {
+	await page.getByRole("button", { name: "Start" }).first().click();
+	const ans = String(solve((await page.locator(".g-problem").textContent())!));
+	const visibility = (state: string) =>
+		page.evaluate((state) => {
+			Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+			document.dispatchEvent(new Event("visibilitychange"));
+		}, state);
+	await visibility("hidden");
+	await visibility("visible");
+	await expect(page.locator(".g-paused")).toBeVisible();
+	await page.keyboard.type(ans);
+	await page.locator(".g-paused").click();
+	await expect(page.locator(".g-input")).toHaveValue("");
+	await page.locator(".g-input").pressSequentially(ans);
+	await expect(page.locator(".g-score")).toHaveText("Score: 1");
+});
+
 test("negative-answer mode shows a sign key that toggles minus", async ({ page }) => {
 	await page.goto("/#/play");
 	await page.getByRole("button", { name: "With negatives" }).click();

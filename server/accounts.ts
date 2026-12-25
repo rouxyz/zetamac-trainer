@@ -60,25 +60,58 @@ const DAY = 24 * HOUR;
 const TOKEN_LIFE = 365 * 24 * HOUR;
 const CAPTCHA_LIFE = 10 * MINUTE;
 export const MAX_PUSH = 40;
+/**
+ * The free plan allows 100,000 rows written a day (UTC) in all databases together, and then
+ * stops until midnight. An index counts as a row of its own, so a game or a deletion takes 2,
+ * and each request about 5 more. These limits are per UTC day too, and keep any one account
+ * or address well below that. Counted in steps of ITEM_STEP, for what a request takes by itself.
+ */
+export const MAX_ITEMS_A_DAY = 4000;
+/** A school behind one address can send 1,200 single games. Whatever is over goes the next day. */
+const ITEMS_PER_ADDRESS = 6000;
+/** Deletions sent by themselves have this much more, so that a day of many games does not hold them up. */
+const DELETIONS_A_DAY = 1000;
+const DELETIONS_PER_ADDRESS = 1500;
+const ITEM_STEP = 5;
+/** Per address and day: a class can sign up in one lesson, with some mistakes. */
+const SIGNUPS_PER_ADDRESS = 40;
+const CAPTCHAS_PER_ADDRESS = 200;
+/** Password changes, per address and day. Deleting an account is limited only for each account: nobody else may stand in its way. */
+const PASSWORDS_PER_ADDRESS = 100;
 const PAGE = 200;
 const MAX_BLOB = 200_000;
 const MAX_BODY = 1_500_000;
 /** Stored text per account, counting every upload: years of daily practice. */
 const MAX_BYTES = 40_000_000;
+/** What an item takes besides its id and its text. */
+const ROW = 40;
+/**
+ * The free plan's database holds 500 MB. From here on, an account that already has more
+ * than its share (some 2,500 games) gets no more room, so that everyone else still does.
+ */
+const NEARLY_FULL = 400_000_000;
+const SHARE = 10_000_000;
 /** Stats nobody has refreshed for this long are deleted. */
 const STATS_MONTHS = 24;
 export const MAX_SHARE_PUSH = 20;
 /** Shared games kept per person; the app sends the newest. Must match src/account/share.ts. */
 export const MAX_SHARED_GAMES = 2000;
 /**
- * Sharing must never get in the way of accounts. The free plan stops all reads and
- * writes for the day at 5 million and 100,000 rows, and holds 500 MB, so shared data
- * stops growing at half of that and at 20,000 games a day. Nothing here counts whole
- * tables, since every row counted uses up the allowance.
+ * Sharing must never get in the way of accounts. The free plan's database holds 500 MB, so
+ * shared data stops growing at half of that, and at 1,000 requests a day with 20 games each:
+ * about a quarter of the rows it can write. Nothing here counts whole tables, since the
+ * 5 million rows that can be read a day would soon be used up.
  */
 const SHARING_MAX_DB = 250_000_000;
 const SHARED_PUSHES_A_DAY = 1000;
-/** For the same reason, counting stops for the day here. Each device costs ten to twenty rows. */
+/**
+ * Per address, in units of 4,000 questions, which is as much as the app puts in one request, and
+ * at least one for each request. A first share of 2,000 games takes 100 requests (more if they
+ * have over 200 questions each), and it takes nine addresses to use up everyone's 1,000.
+ */
+const SHARED_PER_ADDRESS = 120;
+const SHARED_UNIT = 4000;
+/** For the same reason, counting stops for the day here. Each device takes some ten rows, and more the longer it stays. */
 export const MAX_COUNTED_A_DAY = 4000;
 /** Per address, where a whole school can share one. */
 const COUNTED_PER_ADDRESS = 200;
@@ -151,21 +184,36 @@ async function setUp(db: Database): Promise<string> {
 	return secret;
 }
 
-/** Count one event against a limit; refuses once there have been more than `max` in the window. */
-async function limit(db: Database, key: string, max: number, windowMs: number, now: number): Promise<void> {
+/** What to count under which key, how much of it is allowed, and in which window. */
+type Rule = [key: string, max: number, windowMs: number];
+
+/**
+ * Count one event (or `by`) against one or more limits, and refuse it if that makes more than `max` in any
+ * of them. That is one step: a refusal writes nothing, so it does not use up what is left of the others.
+ * Windows are whole hours or UTC days rather than starting with the first event, so that what is stored
+ * does not say to the millisecond when that was.
+ */
+async function limits(db: Database, rules: Rule[], now: number, by = 1, code = "slow_down"): Promise<void> {
 	const row = await db
 		.prepare(
-			`INSERT INTO hits (k, n, expires) VALUES (?1, 1, ?2)
-			 ON CONFLICT (k) DO UPDATE SET n = CASE WHEN expires <= ?3 THEN 1 ELSE n + 1 END, expires = CASE WHEN expires <= ?3 THEN ?2 ELSE expires END
+			`WITH rules AS (SELECT json_extract(value, '$[0]') AS k, json_extract(value, '$[1]') AS max, json_extract(value, '$[2]') AS ends FROM json_each(?1))
+			 INSERT INTO hits (k, n, expires) SELECT k, ?2, ends FROM rules
+			 WHERE NOT EXISTS (SELECT 1 FROM rules r JOIN hits h ON h.k = r.k WHERE h.expires > ?3 AND h.n + ?2 > r.max)
+			 ON CONFLICT (k) DO UPDATE SET n = CASE WHEN expires <= ?3 THEN excluded.n ELSE n + excluded.n END, expires = excluded.expires
 			 RETURNING n`,
 		)
-		.bind(key, now + windowMs, now)
+		.bind(JSON.stringify(rules.map(([key, max, windowMs]) => [key, max, (Math.floor(now / windowMs) + 1) * windowMs])), by, now)
 		.first<{ n: number }>();
-	if (!row || row.n > max) throw new Refuse(429, "slow_down");
+	if (!row) throw new Refuse(429, code);
 }
+const limit = (db: Database, key: string, max: number, windowMs: number, now: number, by = 1, code?: string) => limits(db, [[key, max, windowMs]], now, by, code);
+
+/** Exact numbers would say more than a limit needs. */
+const inSteps = (n: number, step: number) => Math.ceil(n / step) * step;
 
 interface User {
 	id: number;
+	username: string;
 	auth_salt: string;
 	auth_hash: string;
 	wrapped_key: string;
@@ -173,40 +221,58 @@ interface User {
 	bytes: number;
 }
 
+/** Dates are kept to the day: README.md says so, and nothing needs the time. */
+const dayOf = (now: number) => Math.floor(now / DAY) * DAY;
+
 async function newToken(db: Database, userId: number, now: number): Promise<string> {
 	const token = randomHex(32);
 	await db.batch([
 		db.prepare("DELETE FROM tokens WHERE expires <= ?").bind(now),
-		db.prepare("INSERT INTO tokens (hash, user_id, expires) VALUES (?, ?, ?)").bind(await sha(token), userId, now + TOKEN_LIFE),
+		db.prepare("INSERT INTO tokens (hash, user_id, expires) VALUES (?, ?, ?)").bind(await sha(token), userId, dayOf(now) + TOKEN_LIFE),
 	]);
 	return token;
 }
 
-async function currentUser(db: Database, req: Request, now: number): Promise<{ user: User; tokenHash: string }> {
+async function currentUser(db: Database, req: Request, now: number): Promise<{ user: User; tokenHash: string; dbSize: number }> {
 	const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("Authorization") ?? "")?.[1];
 	if (!token) throw new Refuse(401, "logged_out");
 	const tokenHash = await sha(token);
-	const user = await db
-		.prepare("SELECT u.id, u.auth_salt, u.auth_hash, u.wrapped_key, u.seq, u.bytes FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ? AND t.expires > ?")
+	const { results, meta } = await db
+		.prepare("SELECT u.id, u.username, u.auth_salt, u.auth_hash, u.wrapped_key, u.seq, u.bytes FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ? AND t.expires > ?")
 		.bind(tokenHash, now)
-		.first<User>();
-	if (!user) throw new Refuse(401, "logged_out");
-	return { user, tokenHash };
+		.all<User>();
+	if (!results.length) throw new Refuse(401, "logged_out");
+	return { user: results[0], tokenHash, dbSize: meta?.size_after ?? 0 };
 }
 
 const proves = async (user: Pick<User, "auth_salt" | "auth_hash">, auth: string) => same(await sha(user.auth_salt + auth), user.auth_hash);
+
+/** What counts as one address. An IPv6 connection comes with 2^64 of them or more, so only its network part counts. */
+function network(ip: string): string {
+	if (!ip.includes(":") || ip.includes(".")) return ip.slice(ip.lastIndexOf(":") + 1);
+	const [left, right] = ip.toLowerCase().split("::").map((half) => half.split(":").filter(Boolean));
+	const groups = right ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+	return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":");
+}
 
 type Body = Record<string, unknown>;
 
 async function handle(path: string, body: Body, req: Request, env: Env, now: number, newWord: () => string): Promise<unknown> {
 	const db = env.DB;
 	const secret = await setUp(db);
-	// Addresses are only used to count attempts, and only as a scrambled value that changes daily.
-	const ip = (await hmac(secret, `ip|${Math.floor(now / (24 * HOUR))}|${req.headers.get("CF-Connecting-IP") ?? "local"}`)).slice(0, 20);
+	/**
+	 * Addresses are only used to count attempts, and only as a scrambled value that changes daily. It is
+	 * a different one for what goes with an account, for sharing and for the player count: README.md
+	 * promises that nothing stored connects these, and the same value in two rows would.
+	 */
+	const address = async (use: "ip" | "share" | "here") => (await hmac(secret, `${use}|${Math.floor(now / DAY)}|${network(req.headers.get("CF-Connecting-IP") ?? "local")}`)).slice(0, 20);
+
+	/** The same for names, some of which are typed by mistake and are nobody's. */
+	const scrambled = async (name: string) => (await hmac(secret, `name|${name}`)).slice(0, 20);
 
 	switch (path) {
 		case "/captcha": {
-			await limit(db, `captcha|${ip}`, 60, HOUR, now);
+			await limit(db, `captcha|${await address("ip")}`, CAPTCHAS_PER_ADDRESS, DAY, now, 1, "full");
 			const word = newWord();
 			const id = `${now + CAPTCHA_LIFE}.${randomHex(12)}`;
 			return { token: `${id}.${await hmac(secret, `captcha|${id}|${word}`)}`, svg: captchaSvg(word) };
@@ -216,16 +282,18 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			const name = username(body.username);
 			const auth = authKey(body.auth);
 			const key = wrappedKey(body.key);
-			await limit(db, `signup|${ip}`, 20, HOUR, now);
+			const ip = await address("ip");
+			await limit(db, `tries|${ip}`, CAPTCHAS_PER_ADDRESS, DAY, now, 1, "full");
 			await checkCaptcha(db, secret, body.captcha, now);
 			if (await db.prepare("SELECT 1 AS x FROM users WHERE username = ?").bind(name).first()) throw new Refuse(409, "taken");
 			const { n } = (await db.prepare("SELECT COUNT(*) AS n FROM users").first<{ n: number }>())!;
 			if (n >= Number(env.MAX_USERS ?? 200)) throw new Refuse(403, "full");
+			await limit(db, `signup|${ip}`, SIGNUPS_PER_ADDRESS, DAY, now, 1, "full");
 			const salt = randomHex(16);
 			// ON CONFLICT covers two people taking the same name at the same moment.
 			const row = await db
 				.prepare("INSERT INTO users (username, auth_salt, auth_hash, wrapped_key, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT (username) DO NOTHING RETURNING id")
-				.bind(name, salt, await sha(salt + auth), key, now)
+				.bind(name, salt, await sha(salt + auth), key, dayOf(now))
 				.first<{ id: number }>();
 			if (!row) throw new Refuse(409, "taken");
 			return { username: name, token: await newToken(db, row.id, now) };
@@ -234,10 +302,12 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 		case "/login": {
 			const name = username(body.username);
 			const auth = authKey(body.auth);
+			const ip = await address("ip");
 			await limit(db, `login|${ip}`, 60, HOUR, now);
-			await limit(db, `login|${ip}|${name}`, 15, 15 * MINUTE, now);
-			await limit(db, `login||${name}`, 100, HOUR, now);
-			const user = await db.prepare("SELECT id, auth_salt, auth_hash, wrapped_key, seq, bytes FROM users WHERE username = ?").bind(name).first<User>();
+			const who = await scrambled(name);
+			await limit(db, `login|${ip}|${who}`, 15, 15 * MINUTE, now);
+			await limit(db, `login||${who}`, 100, HOUR, now);
+			const user = await db.prepare("SELECT id, username, auth_salt, auth_hash, wrapped_key, seq, bytes FROM users WHERE username = ?").bind(name).first<User>();
 			// Same work and same answer whether the name or the password is wrong.
 			const ok = await proves(user ?? { auth_salt: "0".repeat(32), auth_hash: "0".repeat(64) }, auth);
 			if (!user || !ok) throw new Refuse(401, "wrong_login");
@@ -245,13 +315,13 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 		}
 
 		case "/sync": {
-			const { user } = await currentUser(db, req, now);
-			return sync(db, user, body);
+			const { user, dbSize } = await currentUser(db, req, now);
+			return sync(db, user, body, dbSize, now, () => address("ip"));
 		}
 
 		case "/password": {
 			const { user, tokenHash } = await currentUser(db, req, now);
-			await limit(db, `password|${user.id}`, 10, HOUR, now);
+			await limits(db, [[`password|${user.id}`, 10, HOUR], [`passwords|${await address("ip")}`, PASSWORDS_PER_ADDRESS, DAY]], now);
 			if (!(await proves(user, authKey(body.auth)))) throw new Refuse(403, "wrong_password");
 			const salt = randomHex(16);
 			await db.batch([
@@ -264,24 +334,22 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 
 		case "/stats": {
 			const k = await statsKey(secret, body.id);
-			await limit(db, `stats|${ip}`, 30, HOUR, now);
+			await limit(db, `stats|${await address("share")}`, 200, DAY, now);
 			const data = JSON.stringify(cleanStats(body.stats));
 			await mayShare(db, k);
-			const month = Math.floor(now / (30 * 24 * HOUR));
 			await db.batch([
-				db.prepare("DELETE FROM shared_games WHERE k IN (SELECT k FROM stats WHERE month < ?)").bind(month - STATS_MONTHS),
-				db.prepare("DELETE FROM stats WHERE month < ?").bind(month - STATS_MONTHS),
-				db.prepare("INSERT INTO stats (k, month, data) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET month = excluded.month, data = excluded.data").bind(k, month, data),
+				...oldStats(db, now),
+				db.prepare("INSERT INTO stats (k, month, data) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET month = excluded.month, data = excluded.data").bind(k, monthOf(now), data),
 			]);
 			return {};
 		}
 
 		case "/stats/delete": {
 			const k = await statsKey(secret, body.id);
-			await limit(db, `withdraw|${ip}`, 60, HOUR, now);
+			await limit(db, `withdraw|${await address("share")}`, 200, DAY, now);
 			await db.batch([
 				// Remember that this id is finished, so a device that has not heard yet cannot bring it back.
-				db.prepare("INSERT INTO hits (k, n, expires) SELECT 'gone|' || k, 1, ?2 FROM stats WHERE k = ?1 ON CONFLICT (k) DO NOTHING").bind(k, now + STATS_MONTHS * 30 * 24 * HOUR),
+				db.prepare("INSERT INTO hits (k, n, expires) SELECT 'gone|' || k, 1, ?2 FROM stats WHERE k = ?1 ON CONFLICT (k) DO NOTHING").bind(k, (Math.floor(now / DAY) + STATS_MONTHS * 30) * DAY),
 				...["DELETE FROM shared_games WHERE k = ?", "DELETE FROM stats WHERE k = ?"].map((s) => db.prepare(s).bind(k)),
 			]);
 			return {};
@@ -289,7 +357,8 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 
 		case "/stats/games": {
 			const k = await statsKey(secret, body.id);
-			await limit(db, `games|${ip}`, 120, HOUR, now);
+			const ip = await address("share");
+			await limit(db, `games|${ip}`, 400, DAY, now);
 			const key = (g: unknown): string => {
 				if (!isStr(g, /^[0-9a-f]{32}$/)) throw new Refuse(400, "bad_request");
 				return g;
@@ -303,11 +372,12 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			const add = list(body.add, MAX_SHARE_PUSH).flatMap((x) => {
 				const { g, game } = (x ?? {}) as { g?: unknown; game?: unknown };
 				const clean = cleanGame(game);
-				return clean ? [{ g: key(g), data: JSON.stringify(clean) }] : [];
+				return clean ? [{ g: key(g), data: JSON.stringify(clean), questions: clean.q.length }] : [];
 			});
 			const remove = list(body.remove, 200).map(key);
 			if (add.length) {
-				await limit(db, "games", SHARED_PUSHES_A_DAY, 24 * HOUR, now);
+				await limit(db, `shared|${ip}`, SHARED_PER_ADDRESS, DAY, now, Math.ceil(add.reduce((n, x) => n + x.questions, 0) / SHARED_UNIT));
+				await limit(db, "games", SHARED_PUSHES_A_DAY, DAY, now);
 				await mayShare(db, k, true);
 				const mine = (await db.prepare("SELECT COUNT(*) AS n FROM shared_games WHERE k = ?").bind(k).first<{ n: number }>())!.n;
 				if (mine + add.length > MAX_SHARED_GAMES) throw new Refuse(413, "stats_full");
@@ -329,8 +399,9 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			const { day, k, gap, gone } = body as { day?: unknown; k?: unknown; gap?: unknown; gone?: unknown };
 			const whole = (x: unknown, lo: number, hi: number): x is number => Number.isInteger(x) && (x as number) >= lo && (x as number) <= hi;
 			const today = Math.floor(now / DAY);
-			// A day either side, for clocks that are a little off around midnight.
-			if (!whole(day, today - 1, today + 1) || !isStr(k, /^[0-9a-f]{16}$/)) throw new Refuse(400, "bad_request");
+			// A day either side, for clocks that are off. Tomorrow's only from 01:00, or its row would be
+			// kept for more than two days; a device that far ahead is simply counted at its next try.
+			if (!whole(day, today - 1, Math.floor((now + 23 * HOUR) / DAY)) || !isStr(k, /^[0-9a-f]{16}$/)) throw new Refuse(400, "bad_request");
 			if (gone === true) {
 				// The row stays, so that coming back later today does not count twice.
 				await db.prepare("UPDATE here SET seen = 0 WHERE day = ? AND k = ? AND seen > 0").bind(day, k).run();
@@ -342,7 +413,7 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 				if (now - known.seen >= MINUTE) await db.prepare("UPDATE here SET seen = ? WHERE day = ? AND k = ?").bind(now, day, k).run();
 				return {};
 			}
-			await limit(db, `here|${ip}`, COUNTED_PER_ADDRESS, DAY, now);
+			await limit(db, `here|${await address("here")}`, COUNTED_PER_ADDRESS, DAY, now);
 			const { n } = (await db.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM days WHERE day = ?").bind(day).first<{ n: number }>())!;
 			if (n >= MAX_COUNTED_A_DAY) throw new Refuse(429, "slow_down");
 			// Counted only if the row below is not there yet, in one step, so nobody is counted twice.
@@ -365,14 +436,23 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 
 		case "/delete": {
 			const { user } = await currentUser(db, req, now);
-			await limit(db, `password|${user.id}`, 10, HOUR, now);
+			await limit(db, `delete|${user.id}`, 5, HOUR, now);
 			if (!(await proves(user, authKey(body.auth)))) throw new Refuse(403, "wrong_password");
-			await db.batch(["DELETE FROM items WHERE user_id = ?", "DELETE FROM tokens WHERE user_id = ?", "DELETE FROM users WHERE id = ?"].map((s) => db.prepare(s).bind(user.id)));
+			await db.batch([
+				...["DELETE FROM items WHERE user_id = ?", "DELETE FROM tokens WHERE user_id = ?", "DELETE FROM users WHERE id = ?"].map((s) => db.prepare(s).bind(user.id)),
+				db.prepare("DELETE FROM hits WHERE k IN (?1, ?2, ?3, ?4) OR k LIKE 'login|%|' || ?5").bind(`password|${user.id}`, `delete|${user.id}`, `items|${user.id}`, `deletions|${user.id}`, await scrambled(user.username)),
+			]);
 			return {};
 		}
 	}
 	throw new Refuse(404, "not_found");
 }
+
+const monthOf = (now: number) => Math.floor(now / (30 * DAY));
+
+/** Deletes what was shared and not refreshed for two years. */
+const oldStats = (db: Database, now: number): Statement[] =>
+	["DELETE FROM shared_games WHERE k IN (SELECT k FROM stats WHERE month < ?)", "DELETE FROM stats WHERE month < ?"].map((s) => db.prepare(s).bind(monthOf(now) - STATS_MONTHS));
 
 async function statsKey(secret: string, id: unknown): Promise<string> {
 	if (!isStr(id, /^[0-9a-f]{32}$/)) throw new Refuse(400, "bad_request");
@@ -394,7 +474,7 @@ function num(v: unknown, lo: number, hi: number): number {
 }
 
 /** One shared game, rebuilt from checked values like the stats below; null if anything is off. */
-function cleanGame(x: unknown): unknown {
+function cleanGame(x: unknown): ReturnType<typeof checkedGame> | null {
 	try {
 		return checkedGame(x);
 	} catch {
@@ -402,7 +482,7 @@ function cleanGame(x: unknown): unknown {
 	}
 }
 
-function checkedGame(x: unknown): unknown {
+function checkedGame(x: unknown) {
 	const g = (typeof x === "object" && x !== null ? x : {}) as Record<string, unknown>;
 	if (!isStr(g.kind, /^[a-z]{1,12}$/) || !Array.isArray(g.focus) || g.focus.length > 6 || !Array.isArray(g.q) || g.q.length === 0 || g.q.length > 2000) throw new Refuse(400, "bad_request");
 	return {
@@ -448,7 +528,7 @@ function cleanStats(x: unknown): unknown {
 async function checkCaptcha(db: Database, secret: string, x: unknown, now: number): Promise<void> {
 	const c = (typeof x === "object" && x !== null ? x : {}) as { token?: unknown; answer?: unknown };
 	const m = isStr(c.token, /^\d{13}\.[0-9a-f]{24}\.[0-9a-f]{64}$/) ? c.token.split(".") : null;
-	if (!m || typeof c.answer !== "string" || Number(m[0]) <= now) throw new Refuse(400, "captcha");
+	if (!m || typeof c.answer !== "string" || Number(m[0]) <= now || Number(m[0]) > now + CAPTCHA_LIFE) throw new Refuse(400, "captcha");
 	await db.prepare("DELETE FROM hits WHERE expires <= ?").bind(now).run();
 	const used = await db.prepare("INSERT INTO hits (k, n, expires) VALUES (?, 1, ?) ON CONFLICT (k) DO NOTHING RETURNING k").bind(`used|${m[1]}`, Number(m[0])).first();
 	const word = c.answer.replace(/\s/g, "").toUpperCase().slice(0, 20);
@@ -459,18 +539,27 @@ async function checkCaptcha(db: Database, secret: string, x: unknown, now: numbe
  * One round trip: store what this device has, return what it has not seen. Items are
  * numbered per account in the order they arrive; `since` is the last number seen.
  */
-async function sync(db: Database, user: User, body: Body): Promise<unknown> {
+async function sync(db: Database, user: User, body: Body, dbSize: number, now: number, ip: () => Promise<string>): Promise<unknown> {
 	const since = Number.isInteger(body.since) && (body.since as number) >= 0 ? (body.since as number) : 0;
-	const push = Array.isArray(body.push) ? (body.push as { id?: unknown; blob?: unknown }[]) : [];
+	const push = Array.isArray(body.push) ? (body.push as { id?: unknown; blob?: unknown; back?: unknown }[]) : [];
 	if (push.length > MAX_PUSH) throw new Refuse(400, "bad_request");
 	let bytes = 0;
 	for (const p of push) {
 		if (!isStr(p?.id, ITEM_ID)) throw new Refuse(400, "bad_request");
 		if (p.blob !== null && (!isStr(p.blob, BASE64) || p.blob.length > MAX_BLOB)) throw new Refuse(400, "bad_request");
-		bytes += p.blob === null ? 0 : (p.blob as string).length;
+		// Deletions take room too: their rows stay, so that other devices hear about them.
+		bytes += ROW + p.id.length + ((p.blob as string | null)?.length ?? 0);
 	}
 	if (push.length) {
-		if (user.bytes + bytes > MAX_BYTES) throw new Refuse(413, "account_full");
+		const deleting = push.every((p) => p.blob === null);
+		// Deletions and settings (always the same one row) work however full the account is.
+		if (push.some((p) => p.blob !== null && p.id !== "settings") && user.bytes + bytes > (dbSize > NEARLY_FULL ? SHARE : MAX_BYTES)) throw new Refuse(413, "account_full");
+		const count = async (what: string, each: number, together: number) =>
+			limits(db, [[`${what}|${user.id}`, each, DAY], [`${what}-from|${await ip()}`, together, DAY]], now, inSteps(push.length, ITEM_STEP), "enough_today");
+		await count("items", MAX_ITEMS_A_DAY, ITEMS_PER_ADDRESS).catch((e) => {
+			if (!deleting || !(e instanceof Refuse)) throw e;
+			return count("deletions", DELETIONS_A_DAY, DELETIONS_PER_ADDRESS);
+		});
 		// One batch is one transaction, so numbers are never handed out twice or out of order.
 		await db.batch([
 			db.prepare("UPDATE users SET seq = seq + ?, bytes = bytes + ? WHERE id = ?").bind(push.length, bytes, user.id),
@@ -478,10 +567,11 @@ async function sync(db: Database, user: User, body: Body): Promise<unknown> {
 				db
 					.prepare(
 						// Deleted stays deleted: a device that missed the news cannot bring a game back.
+					// Someone who imports it from a backup file can (`back`).
 						`INSERT INTO items (user_id, id, seq, blob) SELECT id, ?2, seq - ?3, ?4 FROM users WHERE id = ?1
-						 ON CONFLICT (user_id, id) DO UPDATE SET seq = excluded.seq, blob = excluded.blob WHERE items.blob IS NOT NULL`,
+						 ON CONFLICT (user_id, id) DO UPDATE SET seq = excluded.seq, blob = excluded.blob WHERE items.blob IS NOT NULL OR ?5`,
 					)
-					.bind(user.id, p.id, push.length - 1 - i, p.blob ?? null),
+					.bind(user.id, p.id, push.length - 1 - i, p.blob ?? null, p.back === true && p.blob !== null ? 1 : 0),
 			),
 		]);
 	}
@@ -494,6 +584,23 @@ async function sync(db: Database, user: User, body: Body): Promise<unknown> {
 
 /** `newWord` picks the letters for each captcha; tests pass a known word. */
 export const createWorker = (newWord: () => string = captchaWord) => ({
+	/**
+	 * Runs soon after midnight UTC (wrangler.toml). Requests delete old rows as well, but only of their own
+	 * kind, and README.md promises when things are gone also if nobody comes by.
+	 */
+	async scheduled(_event: unknown, env: Env): Promise<void> {
+		await setUp(env.DB);
+		const now = Date.now();
+		await env.DB.batch([
+			// Yesterday's codes are of no more use, except to a device whose clock is well behind and which is
+			// open on both sides of midnight. It still sends the same code, and is counted again after each run.
+			env.DB.prepare("DELETE FROM here WHERE day < ?").bind(Math.floor(now / DAY)),
+			env.DB.prepare("DELETE FROM hits WHERE expires <= ?").bind(now),
+			env.DB.prepare("DELETE FROM tokens WHERE expires <= ?").bind(now),
+			...oldStats(env.DB, now),
+		]);
+	},
+
 	async fetch(req: Request, env: Env): Promise<Response> {
 		const origin = req.headers.get("Origin");
 		const allowed = origin !== null && env.ORIGINS.split(",").includes(origin);

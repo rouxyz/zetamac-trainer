@@ -6,7 +6,7 @@ import { Game } from "../core/game";
 import { NORMAL, seeded, standardSource } from "../core/generate";
 import { firstStep } from "../core/methods";
 import type { GameSettings, Mode, Question, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
-import { kvSet, saveSession } from "../data/db";
+import { getSession, kvSet, saveSession } from "../data/db";
 import { fitPace } from "../engine/pace";
 import { detectFatigue } from "../engine/profile";
 import { Sampler } from "../engine/sampler";
@@ -190,8 +190,12 @@ function onInput(): void {
 	const c = current;
 	if (!c) return;
 	const input = $<HTMLInputElement>(".g-input");
+	// Keys pressed behind "Paused" do not count, so they must not be left standing in the box either.
+	if (c.game.state === "paused") return void (input.value = c.game.typed);
 	const before = c.game.records.length;
 	const res = c.game.input(input.value);
+	// Time ran out on this very key. The game is over now, so the next tick() has nothing to report.
+	if (res.kind === "ignored" && c.game.state === "over") return end();
 	if (res.kind === "correct") {
 		const r = c.game.records[c.game.records.length - 1];
 		if (c.sampler && c.game.records.length > before) c.sampler.observe(r);
@@ -358,8 +362,10 @@ function wire(): void {
 export async function recoverDraft(get: () => Promise<{ session: SessionRecord; records: QuestionRecord[] } | null | undefined>): Promise<boolean> {
 	const d = await get();
 	if (!d || !d.session) return false;
-	if (d.records.length > 0) await saveSession({ ...d.session, interrupted: true }, d.records);
+	// The game may have been finished and saved after the draft was written: keep the longer version.
+	const keep = d.records.length > ((await getSession(d.session.id))?.attempted ?? 0);
+	if (keep) await saveSession({ ...d.session, interrupted: true }, d.records);
 	await kvSet("draft", null);
 	invalidate();
-	return d.records.length > 0;
+	return keep;
 }

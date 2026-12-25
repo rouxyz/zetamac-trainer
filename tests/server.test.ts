@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seeded } from "../src/core/generate";
 import { captchaSvg, captchaWord } from "../server/captcha";
 import { localDatabase } from "../server/dev";
-import { createWorker, type Env, MAX_COUNTED_A_DAY, MAX_PUSH } from "../server/accounts";
+import { createWorker, type Env, MAX_COUNTED_A_DAY, MAX_ITEMS_A_DAY, MAX_PUSH } from "../server/accounts";
 import { type Mark, markFor } from "../src/account/count";
 
 const SITE = "https://example.test";
@@ -20,7 +21,9 @@ function server(over: Partial<Env> = {}) {
 	};
 	const captcha = async (answer = "mukape", ip?: string) => ({ token: (await post("/captcha", {}, { ip })).data.token as string, answer });
 	const signup = async (username: string, auth = key(1), ip?: string) => post("/signup", { username, auth, key: "d3JhcHBlZA==", captcha: await captcha("mukape", ip) }, { ip });
-	return { post, captcha, signup, env };
+	/** What Cloudflare runs once a day (wrangler.toml). */
+	const daily = () => worker.scheduled(undefined, env);
+	return { post, captcha, signup, daily, env };
 }
 
 describe("captcha", () => {
@@ -77,6 +80,16 @@ describe("accounts", () => {
 		expect((await s.post("/login", { username: "ada", auth: key(1) }, { ip: "2.2.2.2" })).status).toBe(200);
 	});
 
+	it("counts one IPv6 connection as one address, however many it uses", async () => {
+		const s = server();
+		await s.signup("ada");
+		const guess = async (ip: string) => (await s.post("/login", { username: "ada", auth: key(9) }, { ip })).data.error;
+		const same = ["2a02:c7c:1234:5600::1", "2A02:0c7c:1234:5600:a:b:c:d", "2a02:c7c:1234:5600:ffff::"];
+		for (let i = 0; i < 15; i++) expect(await guess(same[i % 3])).toBe("wrong_login");
+		for (const ip of [...same, "2a02:c7c:1234:5600:1234:5678:9abc:def0"]) expect(await guess(ip)).toBe("slow_down");
+		for (const ip of ["2a02:c7c:1234:5601::1", "2a02:c7c::5600:0:0:1", "81.2.69.1", "81.2.69.2"]) expect(await guess(ip)).toBe("wrong_login");
+	});
+
 	it("stores neither tokens nor log-in keys as sent", async () => {
 		const s = server();
 		const { token } = (await s.signup("ada", key(123456))).data;
@@ -106,6 +119,21 @@ describe("accounts", () => {
 		expect((await s.signup("ada")).status).toBe(200);
 	});
 
+	it("leaves no trace of a deleted account, and never keeps what is typed as a username", async () => {
+		const s = server();
+		const { token } = (await s.signup("ada_lovelace")).data;
+		await s.post("/sync", { push: [{ id: "g", blob: "AAAA" }] }, { token });
+		await s.post("/login", { username: "ada_lovelace", auth: key(1) });
+		await s.post("/login", { username: "my-real-password", auth: key(1) }, { ip: "2.2.2.2" });
+		await s.post("/delete", { auth: key(1) }, { token });
+		const left: string[] = [];
+		for (const { name } of (await s.env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results)
+			if (name !== "meta") left.push(...(await s.env.DB.prepare(`SELECT * FROM ${name}`).all()).results.map((r) => JSON.stringify(r)));
+		expect(left.filter((r) => /ada_lovelace|my-real-password/.test(r))).toEqual([]);
+		// Only what limits attempts per address, and the other name's two.
+		expect(left.map((r) => /"k":"([a-z-]+)/.exec(r)?.[1]).sort()).toEqual(["captcha", "items-from", "login", "login", "login", "login", "signup", "tries", "used"]);
+	});
+
 	it("works when the very first requests arrive together", async () => {
 		const s = server();
 		const rs = await Promise.all(Array.from({ length: 8 }, () => s.captcha()));
@@ -113,6 +141,73 @@ describe("accounts", () => {
 		// All were signed with the same secret, so any of them can be used.
 		expect((await s.post("/signup", { username: "ada", auth: key(1), key: "AA==", captcha: rs[0] })).status).toBe(200);
 		expect((await s.post("/signup", { username: "bob", auth: key(1), key: "AA==", captcha: rs[7] })).status).toBe(200);
+	});
+
+	it("lets a class sign up from one address in a day, but not make accounts without end", async () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 5, 1, 0, 0, 1) });
+		try {
+			const s = server();
+			const made: string[] = [];
+			for (let n = 0; n < 35; n++) made.push((await s.signup(`pupil${n}`)).data.error);
+			expect(made.filter(Boolean)).toEqual([]);
+			for (let h = 1; h < 24; h++) {
+				vi.setSystemTime(Date.UTC(2026, 5, 1, h, 0, 1));
+				for (let n = 0; n < 20; n++) made.push((await s.signup(`more${h}-${n}`)).data.error);
+			}
+			expect(made.filter((e) => !e).length).toBeLessThanOrEqual(50);
+			expect(made.at(-1)).toBe("full");
+			expect((await s.signup("ada", key(1), "2.2.2.2")).status).toBe(200);
+		} finally {
+			vi.useRealTimers();
+		}
+	}, 30_000);
+
+	it("lets nobody at the same address stand in the way of deleting an account", async () => {
+		const s = server();
+		const { token } = (await s.signup("ada")).data;
+		const others: string[] = [];
+		for (let n = 0; n < 12; n++) others.push((await s.signup(`user${n}`)).data.token);
+		for (const path of ["/password", "/delete"]) for (const other of others) for (let i = 0; i < 11; i++) await s.post(path, { auth: key(9), newAuth: key(1), newKey: "BB==" }, { token: other });
+		expect((await s.post("/password", { auth: key(1), newAuth: key(2), newKey: "BB==" }, { token })).data.error).toBe("slow_down");
+		// Guessing is still limited, for each account.
+		const codes: string[] = [];
+		for (let i = 0; i < 20; i++) codes.push((await s.post("/delete", { auth: key(9) }, { token: others[0] })).data.error);
+		expect(new Set(codes)).toEqual(new Set(["slow_down"]));
+		expect((await s.post("/delete", { auth: key(1) }, { token })).status).toBe(200);
+	});
+
+	it("keeps the day of a sign-up and of a log-in, not the time", async () => {
+		const s = server();
+		await s.signup("ada");
+		const { created, expires } = (await s.env.DB.prepare("SELECT created, expires FROM users JOIN tokens ON user_id = id").first<{ created: number; expires: number }>())!;
+		expect([created % 86_400_000, expires % 86_400_000]).toEqual([0, 0]);
+	});
+
+	it("limits password changes from one address, whatever the account", async () => {
+		const s = server();
+		const tokens: string[] = [];
+		for (let n = 0; n < 25; n++) tokens.push((await s.signup(`user${n}`, key(1), `3.3.3.${n}`)).data.token);
+		const codes: number[] = [];
+		for (let n = 0; n < 250; n++) codes.push((await s.post("/password", { auth: key(1), newAuth: key(1), newKey: "BB==" }, { token: tokens[n % 25] })).status);
+		expect(codes.filter((c) => c === 200)).toHaveLength(100);
+		expect((await s.post("/password", { auth: key(1), newAuth: key(1), newKey: "BB==" }, { token: (await s.signup("ada", key(1), "2.2.2.2")).data.token, ip: "2.2.2.2" })).status).toBe(200);
+	});
+
+	it("writes nothing for a request it refuses", async () => {
+		const s = server();
+		await s.signup("ada");
+		const guess = () => s.post("/login", { username: "ada", auth: key(9) });
+		for (let i = 0; i < 80; i++) await guess();
+		const before = (await s.env.DB.prepare("SELECT * FROM hits").all()).results;
+		expect((await guess()).data.error).toBe("slow_down");
+		expect((await s.env.DB.prepare("SELECT * FROM hits").all()).results).toEqual(before);
+	});
+
+	it("keeps no made-up captcha for longer than a real one", async () => {
+		const s = server();
+		await s.post("/signup", { username: "ada", auth: key(1), key: "AA==", captcha: { token: `9999999999999.${"a".repeat(24)}.${"b".repeat(64)}`, answer: "MUKAPE" } });
+		const { results } = await s.env.DB.prepare("SELECT expires FROM hits").all<{ expires: number }>();
+		expect(Math.max(...results.map((r) => r.expires))).toBeLessThan(Date.now() + 2 * 86_400_000);
 	});
 
 	it("stops at the account cap", async () => {
@@ -205,6 +300,85 @@ describe("anonymous stats", () => {
 	});
 });
 
+describe("sharing from one address", () => {
+	const person = (n: number) => n.toString(16).padStart(32, "0");
+	const stats = { v: 1, days: 4, curve: [], types: {} };
+	const games = (questions: number, count = 20) =>
+		Array.from({ length: count }, (_, i) => ({ g: person(i), game: { d: 1, n: 0, gap: null, kind: "standard", sec: 120, score: 2, quit: 0, normal: 1, focus: [], q: Array(questions).fill([1, 4, 5, 900, 500, 3, -1]) } }));
+	beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+	afterEach(() => void vi.useRealTimers());
+
+	it("cannot use up the day for everyone else, and nor can a handful of addresses", async () => {
+		const s = server();
+		const start = Date.now();
+		await s.post("/stats", { id: person(99), stats }, { ip: "9.9.9.9" });
+		for (let who = 1; who <= 6; who++) {
+			await s.post("/stats", { id: person(who), stats }, { ip: `1.1.1.${who}` });
+			for (let n = 0; n < 700; n++) {
+				vi.setSystemTime(start + Math.floor(n / 120) * 3_600_001); // as fast as an hourly limit would allow
+				if ((await s.post("/stats/games", { id: person(who), add: games(1, 1) }, { ip: `1.1.1.${who}` })).status !== 200 && n > 600) break;
+			}
+		}
+		expect((await s.post("/stats/games", { id: person(99), add: games(1, 1) }, { ip: "9.9.9.9" })).data).toEqual({});
+	}, 60_000);
+
+	it("cannot fill the database, while a first share of 2,000 games fits in a day", async () => {
+		const s = server();
+		const start = Date.now();
+		const send = async (id: number, questions: number, n: number) => {
+			vi.setSystemTime(start + Math.floor(n / 50) * 3_600_001);
+			if (n % 100 === 0) await s.post("/stats", { id: person(id), stats });
+			return (await s.post("/stats/games", { id: person(id), add: games(questions) })).status;
+		};
+		// As full as the app makes a request: 20 games, 4,000 questions.
+		for (let n = 0; n < 100; n++) expect(await send(1, 200, n), `request ${n}`).toBe(200);
+		let more = 0;
+		while (more < 200 && (await send(2, 1000, 100 + more)) === 200) more++;
+		expect(more).toBeLessThan(20);
+	}, 30_000);
+});
+
+describe("what the counters give away", () => {
+	const HOUR = 3_600_000;
+	beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 5, 1, 9, 17, 23, 456) }));
+	afterEach(() => void vi.useRealTimers());
+
+	it("nothing that ties shared data or the player count to a log-in from the same address", async () => {
+		const s = server();
+		const tick = () => vi.setSystemTime(Date.now() + 1234);
+		const { token } = (await s.signup("ada")).data;
+		await s.post("/login", { username: "ada", auth: key(1) });
+		await s.post("/sync", { push: [1, 2, 3].map((n) => ({ id: `g${n}`, blob: "AAAA" })) }, { token });
+		await s.post("/password", { auth: key(1), newAuth: key(2), newKey: "BB==" }, { token });
+		tick();
+		await s.post("/here", { day: Math.floor(Date.now() / 86_400_000), k: "a".repeat(16), gap: null });
+		const seen = Date.now();
+		tick();
+		const [id, other] = ["ab".repeat(16), "cd".repeat(16)];
+		const lengths = [37, 41, 25];
+		for (const x of [id, other]) await s.post("/stats", { id: x, stats: { v: 1, days: 4, curve: [], types: {} } });
+		await s.post("/stats/games", { id });
+		await s.post("/stats/games", { id, add: lengths.map((n, i) => ({ g: String(i).padStart(32, "0"), game: { d: 1, n: 0, gap: null, kind: "standard", sec: 120, score: 2, quit: 0, normal: 1, focus: [], q: Array(n).fill([1, 4, 5, 900, 500, 3, -1]) } })) });
+		await s.post("/stats/delete", { id: other });
+		const rows = (await s.env.DB.prepare("SELECT * FROM hits").all<{ k: string; n: number; expires: number }>()).results.filter((r) => !r.k.startsWith("used|"));
+
+		// Each purpose has its own scrambled value for the address, so the rows cannot be put side by side.
+		const by = { account: new Set<string>(), sharing: new Set<string>(), counting: new Set<string>() };
+		for (const { k } of rows) {
+			const kind = k.split("|")[0];
+			const group = ["stats", "games", "shared", "questions", "withdraw", "gone"].includes(kind) ? by.sharing : kind === "here" ? by.counting : by.account;
+			for (const x of k.split("|").filter((x) => /^[0-9a-f]{20}$/.test(x))) group.add(x);
+		}
+		expect([by.sharing.size, by.counting.size]).toEqual([1, 1]);
+		expect([...by.sharing, ...by.counting].filter((x) => by.account.has(x))).toEqual([]);
+		expect([...by.sharing].filter((x) => by.counting.has(x))).toEqual([]);
+		// Nor do the numbers or times in them say which shared games, or which visit, belong to an address.
+		expect(rows.filter((r) => r.n === 37 + 41 + 25)).toEqual([]);
+		expect(rows.filter((r) => r.expires % (HOUR / 4))).toEqual([]);
+		expect(rows.some((r) => Math.abs(r.expires - 86_400_000 - seen) < 60_000)).toBe(false);
+	});
+});
+
 describe("item store", () => {
 	it("keeps accounts apart, pages through items in order, and never revives a deleted one", async () => {
 		const s = server();
@@ -220,6 +394,93 @@ describe("item store", () => {
 		expect(del.items).toEqual([{ id: "g0-0", seq: 241, blob: null }]);
 		const back = (await s.post("/sync", { since: del.cursor, push: [{ id: "g0-0", blob: "BBBB" }] }, { token: a })).data;
 		expect(back.items).toEqual([]);
+		// Only when it is imported again on purpose.
+		const again = (await s.post("/sync", { since: del.cursor, push: [{ id: "g0-0", blob: "BBBB", back: true }] }, { token: a })).data;
+		expect(again.items).toEqual([{ id: "g0-0", seq: 243 }]);
+	});
+
+	const batch = (n: number, blob: string | null, count = MAX_PUSH) => Array.from({ length: count }, (_, i) => ({ id: `g${n}-${i}`, blob }));
+	/** Send requests until one is refused; how many went through, and why it stopped. */
+	const flood = async (s: ReturnType<typeof server>, token: string, blob: string | null, ip?: string) => {
+		for (let n = 0; ; n++) {
+			const r = await s.post("/sync", { since: 1e9, push: batch(n, blob) }, { token, ip });
+			if (r.status !== 200 || n === 400) return { sent: n * MAX_PUSH, error: r.data.error };
+		}
+	};
+
+	it("lets one account use only a small part of the free plan's day", async () => {
+		const s = server();
+		const [a, b] = [(await s.signup("ada")).data.token, (await s.signup("bob")).data.token];
+		expect(await flood(s, a, "AAAA")).toEqual({ sent: MAX_ITEMS_A_DAY, error: "enough_today" });
+		expect((await s.post("/sync", { since: 0 }, { token: a })).data.items).toHaveLength(200); // reading goes on
+		expect((await s.post("/sync", { push: batch(0, "AAAA") }, { token: b, ip: "2.2.2.2" })).status).toBe(200);
+		// What the ids and the rows themselves take is counted too, not only the games.
+		expect((await s.env.DB.prepare("SELECT bytes FROM users WHERE username = 'ada'").first<{ bytes: number }>())!.bytes).toBeGreaterThan(MAX_ITEMS_A_DAY * 40);
+	});
+
+	it("limits one address however many accounts it has, while a school's games still fit", async () => {
+		const s = server();
+		let sent = 0;
+		for (let n = 0; n < 5; n++) sent += (await flood(s, (await s.signup(`user${n}`, key(n))).data.token, "AAAA")).sent;
+		expect(sent).toBeLessThanOrEqual(8000);
+		const { token } = (await s.signup("ada", key(9), "2.2.2.2")).data;
+		// A hundred pupils with ten games each, sent one by one as they are played. (One account here, so its own limit is reset.)
+		for (let n = 0; n < 1000; n++) {
+			if (n % 500 === 499) await s.env.DB.prepare("DELETE FROM hits WHERE k = (SELECT 'items|' || id FROM users WHERE username = 'ada')").run();
+			expect((await s.post("/sync", { since: 1e9, push: batch(n, "AAAA", 1) }, { token, ip: "2.2.2.2" })).status).toBe(200);
+		}
+	}, 30_000);
+
+	it("does not use up an account's day with requests that the address limit refuses, or the other way round", async () => {
+		const s = server();
+		const [a, b, c] = [(await s.signup("ada")).data.token, (await s.signup("bob")).data.token, (await s.signup("cyd")).data.token];
+		await flood(s, a, "AAAA");
+		for (let n = 0; n < 60; n++) expect((await s.post("/sync", { push: batch(n, "AAAA") }, { token: a })).data.error).toBe("enough_today");
+		expect((await flood(s, b, "AAAA")).sent).toBe(2000); // what is left of the address's 6,000
+		for (let n = 0; n < 60; n++) expect((await s.post("/sync", { push: batch(n, "AAAA") }, { token: c })).data.error).toBe("enough_today");
+		expect((await flood(s, c, "AAAA", "2.2.2.2")).sent).toBe(MAX_ITEMS_A_DAY);
+	}, 30_000);
+
+	it("starts afresh at midnight UTC, like Cloudflare's own limits, and lets deletions through before that", async () => {
+		vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 5, 1, 21) });
+		try {
+			const s = server();
+			const { token } = (await s.signup("ada")).data;
+			await flood(s, token, "AAAA");
+			const gone = await flood(s, token, null);
+			expect(gone.error).toBe("enough_today");
+			expect(gone.sent).toBeGreaterThanOrEqual(1000);
+			expect(gone.sent).toBeLessThanOrEqual(2000);
+			vi.setSystemTime(Date.UTC(2026, 5, 2, 0, 0, 1)); // three hours later, but the next day
+			expect((await s.post("/sync", { push: batch(1000, "AAAA") }, { token })).status).toBe(200);
+			await s.post("/delete", { auth: key(1) }, { token });
+			expect((await s.env.DB.prepare("SELECT k FROM hits WHERE k LIKE '%|1'").all()).results).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("always takes deletions from an account with no room left", async () => {
+		const s = server();
+		const { token } = (await s.signup("ada")).data;
+		await s.post("/sync", { push: batch(0, "AAAA", 2) }, { token });
+		await s.env.DB.prepare("UPDATE users SET bytes = 40000000").run();
+		expect((await s.post("/sync", { push: batch(1, "AAAA", 1) }, { token })).data.error).toBe("account_full");
+		expect((await s.post("/sync", { since: 2, push: batch(0, null, 1) }, { token })).data.items).toEqual([{ id: "g0-0", seq: 3, blob: null }]);
+	});
+
+	it("keeps room for everyone: once the database is nearly full, big accounts stop growing and small ones do not", async () => {
+		const s = server();
+		const real = s.env.DB;
+		let size = 1_000_000;
+		const wrap = (x: ReturnType<typeof real.prepare>): ReturnType<typeof real.prepare> => ({ ...x, bind: (...v) => wrap(x.bind(...v)), all: async <T>() => ({ ...(await x.all<T>()), meta: { size_after: size } }) });
+		s.env.DB = { prepare: (sql) => wrap(real.prepare(sql)), batch: (b) => real.batch(b) };
+		const [big, small] = [(await s.signup("big")).data.token, (await s.signup("small")).data.token];
+		await real.prepare("UPDATE users SET bytes = 20000000 WHERE username = 'big'").run();
+		const add = async (token: string, id: string, blob: string | null = "AAAA") => (await s.post("/sync", { push: [{ id, blob }] }, { token })).data.error;
+		expect([await add(big, "g1"), await add(small, "g1")]).toEqual([undefined, undefined]);
+		size = 450_000_000;
+		expect([await add(big, "g2"), await add(small, "g2"), await add(big, "g1", null)]).toEqual(["account_full", undefined, undefined]);
 	});
 
 	it("refuses malformed or oversized uploads and other sites", async () => {
@@ -331,6 +592,45 @@ describe("counting players", () => {
 		expect(await w.one("SELECT MIN(day) FROM here")).toBe(20_001);
 		// What stays is a day, a number of days and a count.
 		expect(Object.keys((await w.env.DB.prepare("SELECT * FROM days").first<object>())!).sort()).toEqual(["day", "gap", "n"]);
+	});
+
+	it("keeps no code for longer than two days, whatever the time and whatever the device's clock says", async () => {
+		// The daily runs as they are set up, in minutes after midnight.
+		const runs = /crons = \["([\d,]+) 0 \* \* \*"\]/.exec(readFileSync("server/wrangler.toml", "utf8"))![1].split(",").map(Number);
+		const [MIN, D] = [60_000, 20_000 * DAY];
+		for (const at of [0, 5, 30, 59, 60, 61, 12 * 60, 23 * 60 + 59])
+			for (const ahead of [-1, 0, 1]) {
+				const s = server();
+				vi.setSystemTime(D + at * MIN);
+				const ok = (await s.post("/here", { day: 20_000 + ahead, k: "a".repeat(16), gap: null })).status === 200;
+				if (at >= 60) expect(ok).toBe(true);
+				if (ahead <= 0) expect(ok).toBe(true);
+				for (let d = 0; d <= 2; d++)
+					for (const m of runs) {
+						const t = D + d * DAY + m * MIN;
+						if (t <= D + at * MIN || t > D + at * MIN + 2 * DAY) continue;
+						vi.setSystemTime(t);
+						await s.daily();
+					}
+				expect((await s.env.DB.prepare("SELECT * FROM here").all()).results, `sent at minute ${at}, clock ${ahead} days off`).toEqual([]);
+			}
+	});
+
+	it("deletes on time even if nobody opens the app again", async () => {
+		const w = world();
+		w.at(20_000);
+		await w.device()();
+		await w.post("/stats", { id: "ab".repeat(16), stats: { v: 1, days: 4, curve: [], types: {} } });
+		await w.post("/login", { username: "ada", auth: key(1) });
+		await w.daily();
+		expect([await w.one("SELECT COUNT(*) FROM here"), await w.one("SELECT COUNT(*) FROM stats")]).toEqual([1, 1]);
+		w.at(20_001, -11 * 3_600_000);
+		await w.daily();
+		expect([await w.one("SELECT COUNT(*) FROM here"), await w.one("SELECT COUNT(*) FROM hits")]).toEqual([0, 0]);
+		expect(await w.on(20_000)).toBe(1); // the totals stay
+		w.at(20_000 + 26 * 30);
+		await w.daily();
+		expect(await w.one("SELECT COUNT(*) FROM stats")).toBe(0);
 	});
 
 	it("refuses anything odd, and stops at its limits while accounts carry on", async () => {

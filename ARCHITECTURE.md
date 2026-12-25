@@ -57,10 +57,11 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 |---|---|---|---|
 | `sessions` | `id` (UUID) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted and fatigue flags, settings or plan. |
 | `questions` | `"<sessionId>:<idx>"` | `sessionId`, `shownAt` | One `QuestionRecord` per attempted question (see `ADAPTIVE_ENGINE.md` §1). |
-| `kv` | string | – | `settings`, `draft` (answers of a game in progress, written when the app is backgrounded), and with an account `account`, `owner`, `settingsAt` and `deletions`. Only `settings` goes into a backup file. |
+| `kv` | string | – | `settings`, `draft` (answers of a game in progress, written when the app is backgrounded), and with an account `account`, `owner`, `settingsAt` and `deletions`, plus `restored` after an import. Only `settings` goes into a backup file. |
 
 **Storage rules:**
 - **Integrity.** A finished game is written in **one transaction** (session plus all its questions), with stable ids. A retry, or importing the same backup twice, can never create duplicates.
+- **Lost connection.** Browsers can close the database under a running page (iOS in the background, any browser when storage is cleared). `openDb()` then opens a new connection, so the next save works.
 - **Derived data.** Skill ratings, trends, review schedules, forecasts, weekly goals and the problem book are **not stored**. They are recomputed from the history (deterministic replay), so they cannot drift from it.
 - **Schema changes.** Bump `DB_VERSION`, add an `onupgradeneeded` step, and bump `BACKUP_VERSION` if the export shape changes. Import rejects backups from newer versions.
 
@@ -94,14 +95,19 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 **Keys.** The device stretches the password (PBKDF2, 600,000 rounds, salted with the username) and splits the result into two unrelated keys. One is sent as proof of log-in, and the server stores only a salted hash of it. The other never leaves the device: it unlocks a random data key, which encrypts the games. Changing the password re-locks the data key, so nothing has to be uploaded again. A forgotten password cannot be recovered.
 
-**What is synced.** Each game with its questions is one item, compressed and encrypted (AES-GCM, bound to its id). Settings are one more item, newest wins; the theme stays with the device. Ratings, forecasts and goals are not synced because every device rebuilds them from the games.
+**What is synced.** Each game with its questions is one item, compressed and encrypted (AES-GCM, bound to its id). Settings are one more item, newest wins; the theme stays with the device. A change is always stamped later than the settings it replaces, so a device whose clock is behind is not ignored. What is sent is read from storage, and a tab only stores what was changed in it, so two tabs do not undo each other's changes. Ratings, forecasts and goals are not synced because every device rebuilds them from the games.
 
 **Algorithm (`sync.ts`).** The server numbers items per account as they arrive. A device asks for everything after the last number it saw, then sends what the server lacks. Rules that keep games safe:
 - Games are stored before they are noted as synced, so a crash can only cause a repeat, never a loss.
 - Only games the user deleted are deleted elsewhere. The ids are recorded in the same transaction as the deletion. Any other missing game is fetched again.
-- A deleted game stays deleted, even if an old device still has a copy. Importing it from a backup brings it back on that device only.
+- A deleted game stays deleted, even if an old device still has a copy. Importing it from a backup file brings it back on every device: the import notes its id (`restored`), and the upload asks the server to take it back. A game that is here although this device had already carried out its deletion must have been imported too (version 1.7.2 kept no note), and is treated the same way.
+- Games can be deleted or imported in the middle of a sync, or in another tab. So the three lists (games here, deletions, imports) are read in one transaction, and storage checks them again in the transaction that adds or removes a game.
+- "Log out and clear this device" removes games only if the server has said it has every one of them, and the latest settings, checked in the same transaction. It removes unfinished games as well (`draft`, and any key that begins with `draft:`), as does logging in as someone else.
+- Where it is unclear what came last, the game stays. One case is known: a device imports a game, the server's answer is lost, and another device then deletes the game before the first one has synced again. The first device cannot tell that deletion from the one before the import, so the game comes back and has to be deleted once more.
 
-`tests/sync.test.ts` runs three devices through hundreds of random steps with lost requests, lost answers and crashes.
+- An item that cannot be read is skipped and noted. It may come from a newer version of the app (a new kind of game, say), so everything is looked through again after an update.
+
+`tests/sync.test.ts` runs three devices through hundreds of random steps with lost requests, lost answers, crashes, a second tab, imports, and changes in the middle of a sync.
 
 **When.** After each game, on opening or returning to the app, on reconnecting, and never during a game.
 
@@ -114,14 +120,21 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 *Asking.* `ui/sharing.ts` brings the question up once two games are saved, after the Home Screen guide if both are due. Any answer is final. Closing it without one brings it back once, a week later (`localStorage`, `zd-share`).
 
-**Counting players (`account/count.ts`).** While the app is on screen it posts `/here` on opening and every 4 minutes, and `gone` when it is closed or put away, which takes it out of "here now" at once. That goes as a beacon. When the page itself is going away the service worker sends it too, because Chrome then drops the page's own. It sends the UTC day number, a random code made fresh each day, and `gap`: days since this device was last counted, at most 30, or null if it never was. The server keeps the codes for two days (`here`) and otherwise only numbers of devices per day and gap (`days`).
+**Counting players (`account/count.ts`).** While the app is on screen it posts `/here` on opening and every 4 minutes, and `gone` when it is closed or put away, which takes it out of "here now" at once. That goes as a beacon. When the page itself is going away the service worker sends it too, because Chrome then drops the page's own. It sends the UTC day number, a random code made fresh each day, and `gap`: days since this device was last counted, at most 30, or null if it never was. The server keeps the codes until soon after the day has ended, at most two days (`here`; a daily run deletes them even if nobody opens the app), and otherwise only numbers of devices per day and gap (`days`).
 
 - *Why `gap`.* A week's visitors are everyone whose first visit that week falls in it, and a visit is the first if the one before it was longer ago than the week began. So unique counts for up to 30 days need no lasting id. `tests/server.test.ts` checks this against the truth over 75 simulated days.
 - *What it counts.* Devices rather than people: a phone and a laptop are two, and so are Safari and the Home Screen app on one iPhone. Offline play is not seen. Someone who chooses "Leave me out", closes the app and later opts back in is new again, because nothing about them is kept. Automated browsers are left out.
 - *Reading it.* For day `D` (days since 1970) and a period of `N` days: `SELECT SUM(n) FROM days WHERE day > D-N AND (gap < 0 OR day - gap <= D-N)`. New devices so far: `SELECT n FROM days WHERE day = 0`. Here now: rows in `here` with `seen` in the last 5 minutes (0 once they have left; the 5 minutes cover lost signal and crashes).
+- *Slow clocks.* A device 15 minutes or more behind that is open on both sides of midnight UTC can be counted two or three times that day, because the clean-up just after midnight has deleted its code and it sends the same one again.
 - *Failure.* If the server cannot be reached nothing is shown and nothing is queued; the next try, or the next day's `gap`, puts it right.
 
-**Limits.** Log-in attempts are limited per name and per address, sign-ups and captchas per address, and accounts in total. A captcha picture works once. It deters casual bots; it would not stop a determined one.
+**Limits** (all in `server/accounts.ts`). Log-in attempts are limited per name and per address, sign-ups, captchas, password changes and shared games per address, and accounts in total. Attempts to delete an account are limited only for that account, so nobody else at the same address can stand in the way. Daily limits follow the UTC day, like Cloudflare's own.
+
+- *Space and rows.* The free plan writes 100,000 rows a day and holds 500 MB. One account can send 4,000 games or deletions a day (a longer first upload carries on the next day) and hold 40 MB, or 10 MB once the database is nearly full. One address can send 6,000, from any number of accounts. Deletions go in requests of their own, have a little more room each day, and are taken however full an account is.
+- *Addresses.* An IPv6 connection (the first 64 bits) counts as one address. So a school shares one allowance on IPv6 as it always has on IPv4: 40 sign-ups, and 1,200 single games, a day. What is over the limit stays on the device and goes the next day. Until then "Log out and clear this device" is refused, also on a shared computer, because the account does not have every game yet.
+- *What the counters hold.* Scrambled addresses and names, never as sent. The value for an address is a different one for accounts, for sharing and for the player count, numbers go up in steps, and times are whole hours or days. Otherwise a counter could show whose shared games are whose. The rows go the next night. Until then, someone with the database could still work out an IPv4 address by trying them all, since the secret behind the scrambling is stored there too.
+- *What is still possible.* One address at every limit writes about 50,000 rows a day, with some 19,000 requests from 40 accounts (measured). So two such addresses, or seven that only upload, can use up the day: log-ins and syncing then stop for everyone until midnight UTC, and nothing is lost. Nine can use up the day's sharing. And 100,000 requests of any kind end the day whatever this code does, since the free plan answers no more. One account can use up the 5 million rows that can be read a day with about 25,000 sync requests. About 40 full accounts would fill the database. Someone with a larger IPv6 network has many addresses. Two addresses can use up the 100 log-in tries an hour for one username, which locks its owner out of logging in on a new device for that hour; devices already logged in are not affected.
+- *Captcha.* A picture works once. It deters casual bots; it would not stop a determined one.
 
 ## Offline and updates
 

@@ -47,6 +47,9 @@ export function openDb(): Promise<IDBDatabase> {
 				db.close();
 				dbPromise = null;
 			};
+			// Closed by the browser: iOS does that to pages in the background, others when storage is
+			// cleared. Every later save would fail on the dead connection, so open a new one next time.
+			db.onclose = () => (dbPromise = null);
 			resolve(db);
 		};
 		r.onerror = () => {
@@ -114,17 +117,65 @@ function noteDeletions(tx: IDBTransaction, ids: "all" | readonly string[], keep:
 	const allKeys = ids === "all" ? tx.objectStore("sessions").getAllKeys() : null;
 }
 
+/**
+ * Games that come from a backup file and were not on this device before. If they had been
+ * deleted, the account is asked to take them back (src/account/sync.ts). They stay noted
+ * until it has them. Must be called before they are written, in the same transaction.
+ */
+function noteRestored(tx: IDBTransaction, ids: readonly string[]): void {
+	const kv = tx.objectStore("kv");
+	const here = tx.objectStore("sessions").getAllKeys();
+	const old = kv.get("restored");
+	old.onsuccess = () => {
+		const had = new Set(here.result as string[]);
+		const now = [...new Set([...((old.result as string[] | undefined) ?? []), ...ids.filter((id) => !had.has(id))])];
+		if (now.length) kv.put(now, "restored");
+	};
+}
+
+/** What syncing goes by, read in one step: a game cannot be deleted or imported in between. */
+export async function syncLists(): Promise<{ ids: string[]; deletions: string[]; restored: string[] }> {
+	const db = await openDb();
+	const tx = db.transaction(["sessions", "kv"]);
+	const kv = tx.objectStore("kv");
+	const all = [tx.objectStore("sessions").getAllKeys(), kv.get("deletions"), kv.get("restored")].map((r) => req(r as IDBRequest<string[] | undefined>));
+	const [ids, deletions, restored] = await Promise.all(all);
+	return { ids: ids!, deletions: deletions ?? [], restored: restored ?? [] };
+}
+
+/** The account has these; forget that they were imported. */
+export async function restoredDone(ids: readonly string[]): Promise<void> {
+	await dropFrom("restored", ids);
+}
+
+/** Note games that are here as imported, although the import itself did not (src/account/sync.ts). */
+export async function bringBack(ids: readonly string[]): Promise<void> {
+	const db = await openDb();
+	const tx = db.transaction(["sessions", "kv"], "readwrite");
+	const here = tx.objectStore("sessions").getAllKeys();
+	const old = tx.objectStore("kv").get("restored");
+	old.onsuccess = () => {
+		const back = ids.filter((id) => (here.result as string[]).includes(id));
+		if (back.length) tx.objectStore("kv").put([...new Set([...((old.result as string[] | undefined) ?? []), ...back])], "restored");
+	};
+	await done(tx);
+}
+
 export async function deletions(): Promise<string[]> {
 	return (await kvGet<string[]>("deletions")) ?? [];
 }
 
 /** The server knows about these; forget them, keeping any added meanwhile. */
 export async function deletionsDone(ids: readonly string[]): Promise<void> {
+	await dropFrom("deletions", ids);
+}
+
+async function dropFrom(key: "deletions" | "restored", ids: readonly string[]): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction("kv", "readwrite");
 	const kv = tx.objectStore("kv");
-	const old = kv.get("deletions");
-	old.onsuccess = () => kv.put(((old.result as string[] | undefined) ?? []).filter((id) => !ids.includes(id)), "deletions");
+	const old = kv.get(key);
+	old.onsuccess = () => kv.put(((old.result as string[] | undefined) ?? []).filter((id) => !ids.includes(id)), key);
 	await done(tx);
 }
 
@@ -147,26 +198,86 @@ export async function deleteSession(id: string): Promise<void> {
 	await done(tx);
 }
 
-/** Several sessions at once, on word from another device (so not noted as a deletion here). */
-export async function dropSessions(ids: readonly string[]): Promise<void> {
+/** Games from the account, except those deleted here in the meantime. Returns the ones stored. */
+export async function storeFetched(sessions: readonly SessionRecord[], questions: readonly QuestionRecord[]): Promise<string[]> {
 	const db = await openDb();
-	const tx = db.transaction(["sessions", "questions"], "readwrite");
-	const qs = tx.objectStore("questions");
-	for (const id of ids) {
-		tx.objectStore("sessions").delete(id);
-		const keysReq = qs.index("sessionId").getAllKeys(IDBKeyRange.only(id));
-		keysReq.onsuccess = () => {
-			for (const k of keysReq.result) qs.delete(k);
-		};
-	}
+	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
+	const stored = new Set(sessions.map((s) => s.id));
+	const deleted = tx.objectStore("kv").get("deletions");
+	deleted.onsuccess = () => {
+		for (const id of (deleted.result as string[] | undefined) ?? []) stored.delete(id);
+		for (const s of sessions) if (stored.has(s.id)) tx.objectStore("sessions").put(s);
+		for (const q of questions) if (stored.has(q.sessionId)) tx.objectStore("questions").put(q);
+	};
 	await done(tx);
+	return [...stored];
 }
 
-/** Delete all sessions and questions; keep settings. */
-export async function clearHistory(): Promise<void> {
+/**
+ * Several sessions at once, on word from another device (so not noted as a deletion here).
+ * Not those that came from a backup file since. Returns the ones that were removed.
+ */
+export async function dropSessions(ids: readonly string[]): Promise<string[]> {
+	const db = await openDb();
+	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
+	const [ss, qs] = [tx.objectStore("sessions"), tx.objectStore("questions")];
+	let dropped: string[] = [];
+	const here = ss.getAllKeys();
+	const restored = tx.objectStore("kv").get("restored");
+	restored.onsuccess = () => {
+		const [there, keep] = [new Set(here.result as string[]), new Set((restored.result as string[] | undefined) ?? [])];
+		dropped = ids.filter((id) => there.has(id) && !keep.has(id));
+		for (const id of dropped) {
+			ss.delete(id);
+			const keysReq = qs.index("sessionId").getAllKeys(IDBKeyRange.only(id));
+			keysReq.onsuccess = () => {
+				for (const k of keysReq.result) qs.delete(k);
+			};
+		}
+	};
+	await done(tx);
+	return dropped;
+}
+
+/** Unfinished games: `draft`, or one key for each that begins with `draft:`. */
+function dropDrafts(kv: IDBObjectStore): void {
+	const keys = kv.getAllKeys();
+	keys.onsuccess = () => {
+		for (const k of keys.result) if (k === "draft" || String(k).startsWith("draft:")) kv.delete(k);
+	};
+}
+
+/**
+ * Log out and leave nothing behind, all in one step, but only if the account has everything:
+ * every game here is one of `safe`, and the settings are no newer than `settingsAt`.
+ * Otherwise nothing changes, and what is missing there is returned.
+ */
+export async function clearIfSafe(safe: readonly string[], settingsAt: number): Promise<string[]> {
+	const db = await openDb();
+	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
+	let missing: string[] = [];
+	const kv = tx.objectStore("kv");
+	const here = tx.objectStore("sessions").getAllKeys();
+	const at = kv.get("settingsAt");
+	at.onsuccess = () => {
+		const ok = new Set(safe);
+		missing = (here.result as string[]).filter((id) => !ok.has(id));
+		if (((at.result as number | undefined) ?? 0) > settingsAt) missing.push("settings");
+		if (missing.length) return;
+		for (const s of ["sessions", "questions"]) tx.objectStore(s).clear();
+		for (const k of ["account", "owner", "deletions", "restored"]) kv.delete(k);
+		dropDrafts(kv);
+	};
+	await done(tx);
+	return missing;
+}
+
+/** Delete all sessions and questions; keep settings. `drafts`: unfinished games too, for someone else's turn on this device. */
+export async function clearHistory(drafts = false): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
 	noteDeletions(tx, "all");
+	if (drafts) dropDrafts(tx.objectStore("kv"));
 	tx.objectStore("sessions").clear();
 	tx.objectStore("questions").clear();
 	await done(tx);
@@ -192,6 +303,25 @@ export async function kvSet(key: string, value: unknown): Promise<void> {
 	await done(tx);
 }
 
+/** Several values at once, as they were at one moment. */
+export async function kvRead(...keys: string[]): Promise<unknown[]> {
+	const db = await openDb();
+	const kv = db.transaction("kv").objectStore("kv");
+	return Promise.all(keys.map((k) => req(kv.get(k))));
+}
+
+/** Change values depending on what they are, in one step. */
+export async function kvUpdate(keys: readonly string[], change: (old: unknown[]) => Record<string, unknown>): Promise<void> {
+	const db = await openDb();
+	const tx = db.transaction("kv", "readwrite");
+	const kv = tx.objectStore("kv");
+	const old = keys.map((k) => kv.get(k));
+	old[old.length - 1].onsuccess = () => {
+		for (const [k, v] of Object.entries(change(old.map((r) => r.result)))) kv.put(v, k);
+	};
+	await done(tx);
+}
+
 export async function kvDelete(key: string): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction("kv", "readwrite");
@@ -208,16 +338,18 @@ export async function kvAll(): Promise<Record<string, unknown>> {
 	return out;
 }
 
-/** Bulk write used by import (one transaction; nothing is written if any put fails). */
+/** Bulk write used by import (one transaction; nothing is written if any put fails). `fromFile`: not from the account. */
 export async function bulkPut(
 	sessions: readonly SessionRecord[],
 	questions: readonly QuestionRecord[],
 	kv: Record<string, unknown> | null,
 	replace: boolean,
+	fromFile = false,
 ): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
 	noteDeletions(tx, replace ? "all" : [], new Set(sessions.map((s) => s.id)));
+	if (fromFile) noteRestored(tx, sessions.map((s) => s.id));
 	if (replace) for (const s of ["sessions", "questions"]) tx.objectStore(s).clear();
 	for (const s of sessions) tx.objectStore("sessions").put(s);
 	for (const q of questions) tx.objectStore("questions").put(q);

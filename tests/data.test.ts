@@ -1,5 +1,7 @@
 import "fake-indexeddb/auto";
+import { forceCloseDatabase } from "fake-indexeddb";
 import { beforeEach, describe, expect, it } from "vitest";
+import { NORMAL } from "../src/core/generate";
 import { makeBackup, parseBackup } from "../src/data/backup";
 import {
 	_resetDbForTests,
@@ -15,6 +17,7 @@ import {
 	kvAll,
 	kvGet,
 	kvSet,
+	openDb,
 	saveSession,
 	sessionQuestions,
 } from "../src/data/db";
@@ -45,6 +48,14 @@ describe("IndexedDB persistence", () => {
 		await deleteSession(a.session.id);
 		expect((await allSessions()).map((s) => s.id)).toEqual([b.session.id]);
 		expect(await allQuestions()).toHaveLength(12);
+	});
+
+	it("still saves after the browser has closed the database under a running app", async () => {
+		// iOS does this to pages left in the background, and any browser when it clears storage.
+		forceCloseDatabase((await openDb()) as never);
+		const a = simulate(baseline, { start: 1000, count: 10 });
+		await saveSession(a.session, a.questions);
+		expect(await allSessions()).toHaveLength(1);
 	});
 
 	it("reset history keeps settings; reset all clears everything", async () => {
@@ -130,6 +141,14 @@ describe("backup", () => {
 		const orphan = structuredClone(good);
 		orphan.sessions = [];
 		expect(parseBackup(JSON.stringify(orphan)).ok).toBe(false);
+	});
+
+	it("rejects a session plan or game settings that the app could not open", () => {
+		const { session, questions } = simulate(baseline, { start: 1000, count: 3 });
+		const file = (plan: unknown, game: unknown) => parseBackup(JSON.stringify({ ...makeBackup([session], questions, {}, "t"), sessions: [{ ...session, plan }], settings: { settings: { theme: "dark", ...(game === undefined ? {} : { game }) } } }));
+		for (const ok of [file(null, undefined), file(undefined, NORMAL), file({ reasons: [], components: [] }, { ...NORMAL, durationSec: 30 })]) expect(ok.ok).toBe(true);
+		for (const plan of ["x", {}, { reasons: [] }, { components: [] }]) expect(file(plan, undefined)).toEqual({ ok: false, error: "Session 1: bad plan." });
+		for (const game of ["x", null, { ...NORMAL, ops: {} }, { ...NORMAL, addA: { min: 9, max: 1 } }, { ...NORMAL, mulB: null }]) expect(file(null, game).ok, JSON.stringify(game)).toBe(false);
 	});
 
 	it("recomputes skill tags instead of trusting the file", () => {

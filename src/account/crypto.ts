@@ -87,6 +87,11 @@ export async function openItem(key: CryptoKey, id: string, sealed: string): Prom
 	return JSON.parse(new TextDecoder().decode(await pipe(await open(key, id, sealed), new DecompressionStream("gzip"))));
 }
 
+/** Whether two data keys are the same one; neither can be read out to compare. */
+export async function sameKey(a: CryptoKey, b: CryptoKey): Promise<boolean> {
+	return openItem(b, "same", await sealItem(a, "same", 0)).then(() => true, () => false);
+}
+
 /** iOS 16.4+, and any browser from 2023 on. */
 export function supported(): boolean {
 	return typeof crypto !== "undefined" && !!crypto.subtle && typeof CompressionStream === "function";
