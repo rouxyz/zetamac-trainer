@@ -2,7 +2,7 @@
 // helps is deliberately not tested here, because the answer depends on assumptions.
 
 import { describe, expect, it } from "vitest";
-import { byAssumption, difference, type Pair, regress, slopes, verdict } from "../scripts/compare-coach";
+import { account, byAssumption, difference, type Pair, regress, type Row, slopes, verdict } from "../scripts/compare-coach";
 import { NORMAL, seeded, standardSource } from "../src/core/generate";
 import type { SessionPlan } from "../src/core/types";
 import { buildCoach, recommend } from "../src/engine/coach";
@@ -50,6 +50,7 @@ describe("simulated learner", () => {
 		expect(run({ paceValue: 1.5 }, "coach")).toBeGreaterThan(run({ paceValue: 0.67 }, "coach"));
 		expect(run({ repeatValue: 4 }, "coach")).toBeGreaterThan(run({ repeatValue: 0.25 }, "coach"));
 		expect(run({ methodGain: 0.3, methodUptake: 0.3 }, "coach")).toBeGreaterThan(run({ methodDip: 0.4, methodUptake: 0.3 }, "coach"));
+		expect(run({ methodGain: -0.1, methodUptake: 0.3 }, "coach")).toBeLessThan(run({ methodUptake: 0.3 }, "coach"));
 	});
 });
 
@@ -97,7 +98,7 @@ describe("comparison", () => {
 	const make = (f: (p: Person) => number, world: "varied" | "neutral" = "varied"): Pair[] =>
 		Array.from({ length: 300 }, (_, i) => {
 			const who = person(i + 1, world);
-			return { who, diff: f(who) + 0.8 * Math.sin(i * 12.9898) };
+			return { who, diff: f(who) + 0.8 * Math.sin(i * 12.9898), ratio: 0 };
 		});
 
 	it("calls a result only when it holds in every group and in the neutral world", () => {
@@ -109,8 +110,19 @@ describe("comparison", () => {
 		expect(verdict(make((p) => (p.assumptions.paceValue > 1 ? 4 : 0)), neutral, 1)).toBe("depends");
 		// Large everywhere except where the extras do nothing.
 		expect(verdict(make(() => 1.5), make(() => 0, "neutral"), 1)).toBe("depends");
-		expect(verdict(make(() => 1.5), [], 1)).toBe("depends");
+		expect(verdict(make(() => 1.5), [], 1)).toBe("not tested in the neutral world");
+		expect(verdict(make(() => 0.2), [], 1)).toBe("level");
 		expect(verdict(make(() => 1.5).slice(0, 50), neutral, 1)).toBe("too few learners");
+	});
+
+	it("never lets one word hide a loss: every world is shown with its size", () => {
+		const row = (seed: number, world: Row["world"], policy: string, after: number): Row => ({ seed, world, policy, after, before: 30, projected: 0, minutes: 1, answers: 1, accuracy: 1, kinds: {} });
+		const lose: Record<string, number> = { varied: -0.8, neutral: -0.8, harmful: -4 };
+		const rows = Object.entries(lose).flatMap(([w, by]) => Array.from({ length: 120 }, (_, i) => [row(i + 1, w as Row["world"], "plain", 40), row(i + 1, w as Row["world"], "coach", 40 + by + 0.5 * Math.sin(i))]).flat());
+		const said = account(rows, "coach", "plain", 1).join("\n");
+		expect(said).toMatch(/fixed in advance: level/);
+		expect(said).toMatch(/Reliably worse in: neutral \(−0\.8\d?\), harmful \(−4\.0\d?\), varied \(−0\.8\d?\)\. Reliably better in: none\. Not tested in: helpful\./);
+		expect(said).toMatch(/harmful: the extras all harm +−4\.0.*−10\.0.*0% of 120/);
 	});
 
 	it("finds which assumption matters and where the answer flips", () => {

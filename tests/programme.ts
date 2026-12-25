@@ -22,7 +22,7 @@ export const START = new Date(2026, 0, 5, 12).getTime();
 export interface Policy {
 	key: string;
 	label: string;
-	/** Not the coach at all: only Normal games, or only the best type at every moment. */
+	/** Not the coach at all: only Normal games, or only the type that pays most at every moment (see `bestType`). */
 	source?: "normal" | "best";
 	/** Never do method sessions, and show no first step after a miss. */
 	noMethods?: boolean;
@@ -72,7 +72,9 @@ export const POLICIES: readonly Policy[] = [
 	{ key: "halfFocus", label: "Coach with half the targeting", change: (p) => lessFocus(p, 0.5) },
 	{ key: "blindFocus", label: "Coach targeting types at random", change: blindFocus },
 	{ key: "onlyFocus", label: "Targeting alone, nothing else", noMethods: true, change: (p) => without(p, "retest", "paceFactor", "repair") },
-	{ key: "best", label: "Perfect chooser (sees inside the learner)", source: "best" },
+	// Added after the planned results: the two parts that each cost a little, taken out together.
+	{ key: "helpersOnly", label: "Coach without targeting or book (added)", change: (p) => lessFocus(without(p, "repair"), 1) },
+	{ key: "best", label: "Greedy chooser (knows the true speeds)", source: "best" },
 ];
 export const policy = (key: string): Policy => {
 	const p = POLICIES.find((x) => x.key === key);

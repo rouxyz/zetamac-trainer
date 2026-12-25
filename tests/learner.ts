@@ -41,7 +41,7 @@ export interface Assumptions {
 	hurry: number;
 	/** What an answer teaches when the first try was wrong (1 = as much as a right one, below 0 = the mistake is learned). */
 	mistakeValue: number;
-	/** How much quicker a type becomes once a better method is settled. */
+	/** How much quicker a type becomes once the shown method is settled. Below 0, it is worse for them than their own way. */
 	methodGain: number;
 	/** How much slower a new method is at first; the cost fades over about 30 answers. */
 	methodDip: number;
@@ -72,15 +72,17 @@ export interface Fixed {
 	hintMs: number;
 	/** Chance, per type, that they do not yet use the quicker method. */
 	unknown: number;
-	/** Chance per answer of finding the quicker method without being told. */
+	/** Chance per answer of finding the quicker method without being told, in any kind of game. */
 	discover: number;
+	/** What an answer teaches at full hurry (`hurry` = 1), against an unhurried one. */
+	hurriedValue: number;
 	/** Spread (SD of the log) of how hard single × and ÷ problems are for this person. */
 	itemSpread: number;
 	/** Day-to-day wobble in speed (SD of the log). */
 	wobble: number;
 }
-const NOTHING_FIXED: Fixed = { repeatTime: 1, repeatError: 1, untimedTime: 1, untimedError: 1, hintMs: 0, unknown: 0, discover: 0, itemSpread: 0, wobble: 0 };
-export const REALISTIC: Fixed = { repeatTime: 0.75, repeatError: 0.5, untimedTime: 1.25, untimedError: 0.7, hintMs: 500, unknown: 0.5, discover: 0.001, itemSpread: 0.2, wobble: 0.05 };
+const NOTHING_FIXED: Fixed = { repeatTime: 1, repeatError: 1, untimedTime: 1, untimedError: 1, hintMs: 0, unknown: 0, discover: 0, hurriedValue: 1, itemSpread: 0, wobble: 0 };
+export const REALISTIC: Fixed = { repeatTime: 0.75, repeatError: 0.5, untimedTime: 1.25, untimedError: 0.7, hintMs: 500, unknown: 0.5, discover: 0.001, hurriedValue: 1, itemSpread: 0.2, wobble: 0.05 };
 
 const ERROR_FLOOR = 0.03;
 const N = BUCKETS.length;
@@ -261,7 +263,11 @@ export class Learner {
 		return 120_000 / this.msPerQuestion();
 	}
 
-	/** The type where one more second of practice would help a Normal score most. Only an onlooker who can see inside the learner could know this. */
+	/**
+	 * The type where one more second of practice helps a Normal score most right now, going
+	 * by the learner's true speeds and errors. Greedy: it does not plan ahead, and it takes
+	 * no account of methods or of single problems known by heart, so it is not a ceiling.
+	 */
 	bestType(): string {
 		const worth: number[] = [];
 		const cost: number[] = [];
@@ -330,6 +336,7 @@ export class Learner {
 		if (again) value *= a.repeatValue;
 		// Pressure has only been seen to help when practice is daily or every other day (Jazbutis et al., 2023).
 		if (paced && (a.paceValue < 1 || this.day - this.lastDay <= 2)) value *= a.paceValue;
+		if (paced) value *= 1 - (1 - fixed.hurriedValue) * a.hurry;
 		if (wrong) value *= a.mistakeValue;
 		this.practice[k] = Math.max(0, this.practice[k] + value);
 		if (item !== undefined) {
@@ -341,7 +348,7 @@ export class Learner {
 			}
 		}
 		if (this.method[k] >= 0) this.method[k]++;
-		else if (this.method[k] === -1 && this.luck() < (shown ? a.methodUptake : fixed.discover)) this.method[k] = 0;
+		else if (this.method[k] === -1 && this.luck() < (shown ? a.methodUptake : a.methodGain >= 0 ? fixed.discover : 0)) this.method[k] = 0;
 		return { rt: Math.max(350, rt), wrong };
 	}
 
@@ -428,6 +435,8 @@ export interface Person {
 	assumptions: Assumptions;
 	/** Every varied assumption by name, for the analysis. */
 	assumed: Record<string, number>;
+	/** Changes to the assumptions that are otherwise the same for everyone. */
+	fixed?: Partial<Fixed>;
 	traits: { level: number; speed: number; errors: number; uneven: number; room: number; minutes: number; daysPerWeek: number };
 }
 
@@ -493,5 +502,5 @@ export function person(seed: number, world: World = "varied"): Person {
 }
 
 export function learnerFor(p: Person): Learner {
-	return new Learner(p.spec, seeded(p.seed * 101 + 7), p.assumptions, REALISTIC, p.seed);
+	return new Learner(p.spec, seeded(p.seed * 101 + 7), p.assumptions, { ...REALISTIC, ...p.fixed }, p.seed);
 }
