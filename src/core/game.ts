@@ -69,6 +69,11 @@ export class Game {
 		return this.live?.wrong.length ?? 0;
 	}
 
+	/** What has been typed for the current question so far. */
+	get typed(): string {
+		return this.live?.lastValue ?? "";
+	}
+
 	start(): void {
 		if (this.state !== "ready") return;
 		this.state = "running";
@@ -103,7 +108,7 @@ export class Game {
 
 	private endMono = 0;
 
-	/** Returns true when the game has just ended. */
+	/** Returns true when the game has just ended. input() also ends it once time is up, so check `state` after that. */
 	tick(): boolean {
 		if (this.state === "running" && this.opts.now() >= this.deadline) {
 			this.finish();

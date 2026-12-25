@@ -190,8 +190,12 @@ function onInput(): void {
 	const c = current;
 	if (!c) return;
 	const input = $<HTMLInputElement>(".g-input");
+	// Keys pressed behind "Paused" do not count, so they must not be left standing in the box either.
+	if (c.game.state === "paused") return void (input.value = c.game.typed);
 	const before = c.game.records.length;
 	const res = c.game.input(input.value);
+	// Time ran out on this very key. The game is over now, so the next tick() has nothing to report.
+	if (res.kind === "ignored" && c.game.state === "over") return end();
 	if (res.kind === "correct") {
 		const r = c.game.records[c.game.records.length - 1];
 		if (c.sampler && c.game.records.length > before) c.sampler.observe(r);
