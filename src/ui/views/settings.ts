@@ -1,15 +1,15 @@
 // Settings: theme, game feedback, adaptive challenge, backup/restore, resets,
 // storage status and install instructions.
 
-import { accountsAvailable, forgetAccount, status } from "../../account/account";
-import { allQuestions, allSessions, clearAll, clearHistory, kvAll } from "../../data/db";
+import { accountsAvailable, resetApp, status } from "../../account/account";
+import { allQuestions, allSessions, clearHistory, kvAll } from "../../data/db";
 import { makeBackup, parseBackup } from "../../data/backup";
 import { chips, h, mount, toast } from "../dom";
-import { APP_VERSION, type Challenge, DEFAULT_SETTINGS, importBackup, invalidate, IS_BETA, loadSettings, saveSettings, store, type Theme } from "../store";
+import { APP_VERSION, type Challenge, importBackup, invalidate, IS_BETA, saveSettings, store, type Theme } from "../store";
 import { installSection } from "../install";
 import { accountLine } from "./account";
 import { countingChanged } from "../../account/count";
-import { setShareLevel, shareIfDue } from "../../account/share";
+import { shareIfDue } from "../../account/share";
 import { REPO, shareSection } from "../sharing";
 import { checkForUpdate } from "../sw-client";
 
@@ -100,13 +100,7 @@ export function renderSettings(root: HTMLElement): void {
 					type: "button",
 					onclick: async () => {
 						if (!confirm(status() ? "Erase everything on this device and log out? Games already synced stay in your account." : "Erase everything, including settings? This cannot be undone.")) return;
-						await setShareLevel("off");
-						await forgetAccount();
-						await clearAll();
-						invalidate();
-						store.settings = structuredClone(DEFAULT_SETTINGS);
-						store.plan = null;
-						await loadSettings();
+						await resetApp();
 						toast("App reset");
 						redraw();
 					},

@@ -125,8 +125,7 @@ describe("changing accounts while something else is going on", () => {
 		const { reached, release } = slowSync(c);
 		const syncing = d.syncNow();
 		await reached;
-		await d.forgetAccount();
-		await d.clearAll();
+		await d.resetApp();
 		release();
 		await syncing;
 		expect([await d.games(), await d.kvAll()]).toEqual([[], {}]);
@@ -262,5 +261,31 @@ describe("settings that follow the account", () => {
 		const b = await device(c);
 		await b.logIn("ada", PASSWORD);
 		expect(b.store.settings.daysPerWeek).toBe(2);
+	});
+});
+
+describe("sharing", () => {
+	/** Four games are enough to share something. */
+	async function sharing(c: ReturnType<typeof cloud>) {
+		const d = await device(c);
+		for (const n of [1, 2, 3, 4]) {
+			const g = played(n, 60);
+			await d.saveSession(g.session, g.questions);
+		}
+		expect(await d.setShareLevel("everything")).toBe(true);
+		expect(await c.rows("SELECT COUNT(*) FROM shared_games")).toBe(4);
+		return d;
+	}
+
+	it("ends when the app is reset, even if that happens offline", async () => {
+		const c = cloud();
+		const d = await sharing(c);
+		c.net.before = lost;
+		await d.resetApp();
+		expect(await d.kvAll()).toMatchObject({ shareWithdraw: [expect.any(String)] });
+		c.net.before = async () => {};
+		const later = await device(c, d.disk);
+		await later.shareIfDue();
+		expect(await c.rows("SELECT (SELECT COUNT(*) FROM stats) + (SELECT COUNT(*) FROM shared_games)")).toBe(0);
 	});
 });

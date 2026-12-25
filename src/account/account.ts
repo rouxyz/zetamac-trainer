@@ -3,12 +3,12 @@
 
 import { validateSettings } from "../core/generate";
 import type { GameSettings, QuestionRecord } from "../core/types";
-import { allQuestions, allSessions, bulkPut, clearHistory, deletions, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, sessionIds } from "../data/db";
+import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, deletions, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, sessionIds } from "../data/db";
 import { isPlaying } from "../ui/play";
-import { adoptSettings, invalidate, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
+import { adoptSettings, DEFAULT_SETTINGS, invalidate, loadSettings, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
 import { deriveKeys, newDataKey, normaliseUsername, rewrapDataKey, sameKey, supported, unwrapDataKey } from "./crypto";
-import { shareIfDue, withdrawLater } from "./share";
+import { setShareLevel, shareIfDue, withdrawLater } from "./share";
 import { freshState, type Local, sync, type SyncState } from "./sync";
 
 interface Account {
@@ -297,10 +297,18 @@ export async function deleteAccount(password: string): Promise<void> {
 	await kvDelete("owner");
 }
 
-/** Reset app: forget the account here without touching the online copy. */
-export async function forgetAccount(): Promise<void> {
+/** Erase everything on this device and log out. The account's online copy stays; what was shared does not. */
+export async function resetApp(): Promise<void> {
+	await setShareLevel("off");
 	const token = account?.token;
 	account = null;
 	clearTimeout(timer);
 	if (token) await call("/logout", {}, token).catch(() => {});
+	// Offline, what was shared is still to be deleted, and its id is the only way to do that later.
+	const withdraw = await kvGet<string[]>("shareWithdraw");
+	await clearAll();
+	if (withdraw?.length) await kvSet("shareWithdraw", withdraw);
+	invalidate();
+	store.settings = structuredClone(DEFAULT_SETTINGS);
+	await loadSettings();
 }
