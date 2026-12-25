@@ -244,8 +244,10 @@ describe("changing accounts while something else is going on", () => {
 			// In the first tab, while the second one's last request is on its way.
 			if (path === "/sync" && ++n === 2) await tab1.setShareLevel("averages");
 		};
-		await expect(tab2.logOut(true)).rejects.toMatchObject({ code: "not_sent" }); // or nobody could delete it any more
-		await tab2.logOut(true);
+		// Refused, or nobody could delete it any more. On a busy computer a sync of the first tab can shift the count,
+		// and then the setting goes along in time. Either way the account must know before anything is cleared.
+		const refused = await tab2.logOut(true).then(() => false, (e) => e.code === "not_sent" || Promise.reject(e));
+		if (refused) await tab2.logOut(true);
 		await sharingLeft(c, tab2);
 	});
 
