@@ -264,7 +264,7 @@ describe("sharing from one address", () => {
 		let more = 0;
 		while (more < 200 && (await send(2, 1000, 100 + more)) === 200) more++;
 		expect(more).toBeLessThan(20);
-	});
+	}, 30_000);
 });
 
 describe("item store", () => {

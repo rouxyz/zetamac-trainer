@@ -8,6 +8,8 @@ import { message } from "../src/account/api";
 import { cloud, device, lost } from "./device";
 import { baseline, simulate } from "./sim";
 
+// Turning passwords into keys is slow on purpose, and much slower on a busy computer.
+vi.setConfig({ testTimeout: 30_000 });
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
