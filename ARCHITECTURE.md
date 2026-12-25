@@ -57,7 +57,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 |---|---|---|---|
 | `sessions` | `id` (UUID) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted and fatigue flags, settings or plan. |
 | `questions` | `"<sessionId>:<idx>"` | `sessionId`, `shownAt` | One `QuestionRecord` per attempted question (see `ADAPTIVE_ENGINE.md` §1). |
-| `kv` | string | – | `settings`, `draft` (answers of a game in progress, written when the app is backgrounded), and with an account `account`, `owner`, `settingsAt` and `deletions`. Only `settings` goes into a backup file. |
+| `kv` | string | – | `settings`, `draft` (answers of a game in progress, written when the app is backgrounded), and with an account `account`, `owner`, `settingsAt` and `deletions`, plus `restored` after an import. Only `settings` goes into a backup file. |
 
 **Storage rules:**
 - **Integrity.** A finished game is written in **one transaction** (session plus all its questions), with stable ids. A retry, or importing the same backup twice, can never create duplicates.
@@ -100,7 +100,7 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 **Algorithm (`sync.ts`).** The server numbers items per account as they arrive. A device asks for everything after the last number it saw, then sends what the server lacks. Rules that keep games safe:
 - Games are stored before they are noted as synced, so a crash can only cause a repeat, never a loss.
 - Only games the user deleted are deleted elsewhere. The ids are recorded in the same transaction as the deletion. Any other missing game is fetched again.
-- A deleted game stays deleted, even if an old device still has a copy. Importing it from a backup brings it back on that device only.
+- A deleted game stays deleted, even if an old device still has a copy. Importing it from a backup file brings it back on every device: the import notes its id (`restored`), and the upload asks the server to take it back. Until the account has it, "Log out and clear this device" refuses.
 
 - An item that cannot be read is skipped and noted. It may come from a newer version of the app (a new kind of game, say), so everything is looked through again after an update.
 

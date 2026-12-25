@@ -98,7 +98,7 @@ export async function saveSettings(changed = false): Promise<void> {
 
 /** Add the games in a backup file (src/data/backup.ts), or replace everything with what is in it. */
 export async function importBackup(file: { sessions: SessionRecord[]; questions: QuestionRecord[]; settings: Record<string, unknown> }, replace: boolean): Promise<void> {
-	await bulkPut(file.sessions, file.questions, replace ? file.settings : null, replace);
+	await bulkPut(file.sessions, file.questions, replace ? file.settings : null, replace, true);
 	invalidate();
 	if (!replace) return;
 	const { shareStats, shareFull, shareId, countMe } = store.settings;

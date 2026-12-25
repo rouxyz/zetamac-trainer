@@ -3,6 +3,7 @@
 // Merging games between devices is tested in sync.test.ts.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeBackup, parseBackup } from "../src/data/backup";
 import { cloud, device, lost } from "./device";
 import { baseline, simulate } from "./sim";
 
@@ -300,5 +301,65 @@ describe("sharing", () => {
 		d.invalidate();
 		await d.shareIfDue(true);
 		expect([await c.rows("SELECT COUNT(*) FROM shared_games"), await c.rows("SELECT COUNT(*) FROM shared_games WHERE data = '{}'")]).toEqual([4, 0]);
+	});
+});
+
+describe("games deleted and then imported again from a backup file", () => {
+	/** Two games in an account, exported, deleted with "Reset statistics", and imported again. */
+	async function restored(c: ReturnType<typeof cloud>) {
+		const d = await device(c);
+		const ids = (await save(d, 1, 2)).sort();
+		await d.signUp("ada", PASSWORD);
+		const file = parseBackup(JSON.stringify(makeBackup(await d.allSessions(), await d.allQuestions(), {}, "t")));
+		if (!file.ok) throw new Error(file.error);
+		const other = await device(c);
+		await other.logIn("ada", PASSWORD);
+		await d.clearHistory();
+		await d.syncNow();
+		await other.syncNow();
+		expect(await other.games()).toEqual([]);
+		await d.importBackup(file, false);
+		return { d, other, ids };
+	}
+
+	it("are in the account again, on every device", async () => {
+		const { d, other, ids } = await restored(cloud());
+		await d.syncNow();
+		await other.syncNow();
+		expect(await other.games()).toEqual(ids);
+		await d.logOut(true);
+		await d.logIn("ada", PASSWORD);
+		expect(await d.games()).toEqual(ids);
+		// And they can be deleted again, everywhere.
+		await d.deleteSession(ids[0]);
+		await d.syncNow();
+		await other.syncNow();
+		expect([await d.games(), await other.games()]).toEqual([[ids[1]], [ids[1]]]);
+	});
+
+	it("are never removed by clearing the device while the account does not have them", async () => {
+		const c = cloud();
+		// A server from before it knew `back`.
+		const send = c.fetch;
+		c.fetch = (url, init) => send(url, { ...init, body: init.body && String(init.body).replaceAll('"back":true', '"other":true') });
+		const { d, ids } = await restored(c);
+		await d.syncNow();
+		await d.syncNow();
+		await expect(d.logOut(true)).rejects.toMatchObject({ code: "only_here" });
+		expect(await d.games()).toEqual(ids);
+		expect(d.status()!.username).toBe("ada");
+		expect(await c.rows("SELECT bytes FROM users")).toBeLessThan(10_000); // asked once, not every time
+	});
+
+	it("do not stand in the way when the account never lost them", async () => {
+		const d = await device(cloud());
+		await save(d, 1, 2);
+		await d.signUp("ada", PASSWORD);
+		const file = { sessions: await d.allSessions(), questions: await d.allQuestions(), settings: {} };
+		await d.clearHistory();
+		await d.importBackup(file, false); // before the deletion was sent
+		await d.logOut(true);
+		await d.logIn("ada", PASSWORD);
+		expect(await d.games()).toHaveLength(2);
 	});
 });

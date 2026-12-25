@@ -3,7 +3,7 @@
 
 import { validateSettings } from "../core/generate";
 import type { GameSettings, QuestionRecord } from "../core/types";
-import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, deletions, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, sessionIds } from "../data/db";
+import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, deletions, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, restored, restoredDone, sessionIds } from "../data/db";
 import { isPlaying } from "../ui/play";
 import { adoptSettings, APP_VERSION, DEFAULT_SETTINGS, invalidate, loadSettings, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
@@ -94,6 +94,8 @@ const local = (token: string, changed: () => void): Local => ({
 	},
 	deletions,
 	deletionsDone,
+	restored,
+	restoredDone,
 	async saveState(s) {
 		const a = await stillOn(token);
 		a.sync = s;
@@ -254,6 +256,8 @@ export async function logOut(clear: boolean): Promise<void> {
 		if (!a.token) throw new ApiError("logged_out");
 		await syncNow();
 		if (lastError) throw lastError;
+		const here = new Set(await sessionIds());
+		if ((await restored()).some((id) => here.has(id))) throw new ApiError("only_here");
 	}
 	account = null;
 	clearTimeout(timer);

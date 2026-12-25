@@ -42,6 +42,7 @@ const MESSAGES: Record<string, string> = {
 	wrong_password: "That is not your current password.",
 	logged_out: "This device has been logged out. Log in again to keep syncing.",
 	account_full: "This account has no space left for new games.",
+	only_here: "Some games you imported are only on this device, because they had been deleted from the account. Export them first, or log out without clearing.",
 	too_long: "One game has too many answers for the account, so it is only on this device. All others are synced.",
 };
 

@@ -461,7 +461,7 @@ async function checkCaptcha(db: Database, secret: string, x: unknown, now: numbe
  */
 async function sync(db: Database, user: User, body: Body): Promise<unknown> {
 	const since = Number.isInteger(body.since) && (body.since as number) >= 0 ? (body.since as number) : 0;
-	const push = Array.isArray(body.push) ? (body.push as { id?: unknown; blob?: unknown }[]) : [];
+	const push = Array.isArray(body.push) ? (body.push as { id?: unknown; blob?: unknown; back?: unknown }[]) : [];
 	if (push.length > MAX_PUSH) throw new Refuse(400, "bad_request");
 	let bytes = 0;
 	for (const p of push) {
@@ -478,10 +478,11 @@ async function sync(db: Database, user: User, body: Body): Promise<unknown> {
 				db
 					.prepare(
 						// Deleted stays deleted: a device that missed the news cannot bring a game back.
+					// Someone who imports it from a backup file can (`back`).
 						`INSERT INTO items (user_id, id, seq, blob) SELECT id, ?2, seq - ?3, ?4 FROM users WHERE id = ?1
-						 ON CONFLICT (user_id, id) DO UPDATE SET seq = excluded.seq, blob = excluded.blob WHERE items.blob IS NOT NULL`,
+						 ON CONFLICT (user_id, id) DO UPDATE SET seq = excluded.seq, blob = excluded.blob WHERE items.blob IS NOT NULL OR ?5`,
 					)
-					.bind(user.id, p.id, push.length - 1 - i, p.blob ?? null),
+					.bind(user.id, p.id, push.length - 1 - i, p.blob ?? null, p.back === true && p.blob !== null ? 1 : 0),
 			),
 		]);
 	}

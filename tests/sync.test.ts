@@ -55,6 +55,7 @@ class Device implements Local {
 	state: SyncState = freshState();
 	shared: SharedSettings = { at: 0, values: {} };
 	deleted: string[] = [];
+	imported: string[] = [];
 	crashOnSave = false;
 	version = "1.0";
 	private c: Cloud;
@@ -68,6 +69,12 @@ class Device implements Local {
 		this.games.delete(id);
 		this.deleted.push(id);
 	}
+	/** Import a deleted game from a backup file. */
+	restore(g: Game) {
+		this.play(g);
+		this.deleted = this.deleted.filter((id) => id !== g.session.id);
+		this.imported.push(g.session.id);
+	}
 	async sync() {
 		return (await sync(this.state, this.c.key, this.c.token, this, this.c.call, this.version)).received;
 	}
@@ -80,6 +87,8 @@ class Device implements Local {
 	applySettings = async (s: SharedSettings) => void (this.shared = s);
 	deletions = async () => [...this.deleted];
 	deletionsDone = async (ids: string[]) => void (this.deleted = this.deleted.filter((x) => !ids.includes(x)));
+	restored = async () => [...this.imported];
+	restoredDone = async (ids: string[]) => void (this.imported = this.imported.filter((x) => !ids.includes(x)));
 	saveState = async (s: SyncState) => {
 		if (this.crashOnSave) throw new Error("app closed");
 		this.state = structuredClone(s);
@@ -172,6 +181,12 @@ describe("syncing devices", () => {
 		old.play(doomed);
 		await old.sync();
 		expect(old.names()).toEqual(a.names());
+		// Importing it from a backup file does, also on a device that logs in only afterwards.
+		const importer = new Device(c);
+		importer.restore(doomed);
+		await importer.sync();
+		await a.sync();
+		expect([a.names(), importer.names()]).toEqual([expect.arrayContaining([id]), a.names()]);
 	});
 
 	it("a game deleted right after an upload whose answer got lost stays deleted", async () => {
@@ -326,11 +341,13 @@ describe("syncing devices", () => {
 	});
 
 	it("never loses or invents a game over hundreds of random steps with a bad connection", async () => {
+		let back = 0;
 		for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
 			const c = await cloud();
 			const rng = seeded(seed);
 			const devices = [new Device(c), new Device(c), new Device(c)];
 			const alive = new Set<string>();
+			const all = new Map<string, Game>();
 			let next = seed * 1000;
 			for (let step = 0; step < 120; step++) {
 				const d = devices[Math.floor(rng() * 3)];
@@ -339,11 +356,21 @@ describe("syncing devices", () => {
 					const g = game(next++, 2);
 					d.play(g);
 					alive.add(g.session.id);
+					all.set(g.session.id, g);
 				} else if (what < 0.48 && d.games.size) {
 					const id = d.names()[Math.floor(rng() * d.games.size)];
+					// If another device does not know yet that its import arrived, it would bring the game back once more.
+					if (devices.some((x) => x !== d && x.imported.includes(id))) continue;
 					d.erase(id);
 					alive.delete(id);
-				} else if (what < 0.52) d.crashOnSave = !d.crashOnSave;
+				} else if (what < 0.54) {
+					// Bring back a game deleted earlier, on a device that knows it was, unless another device still has to pass that on.
+					const g = [...all.values()].find((g) => !alive.has(g.session.id) && !d.games.has(g.session.id) && devices.every((x) => x === d || !x.deleted.includes(g.session.id)));
+					if (!g) continue;
+					d.restore(g);
+					alive.add(g.session.id);
+					back++;
+				} else if (what < 0.58) d.crashOnSave = !d.crashOnSave;
 				else {
 					c.net.after = rng() < 0.5;
 					c.net.fail = () => rng() < 0.25;
@@ -354,6 +381,8 @@ describe("syncing devices", () => {
 			for (const d of devices) d.crashOnSave = false;
 			for (let i = 0; i < 2; i++) for (const d of devices) await d.sync();
 			for (const d of devices) expect(d.names(), `seed ${seed}`).toEqual([...alive].sort());
+			expect(devices.flatMap((d) => d.imported.filter((id) => d.games.has(id)))).toEqual([]);
 		}
+		expect(back).toBeGreaterThan(20);
 	});
 });

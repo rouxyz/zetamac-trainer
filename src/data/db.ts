@@ -117,17 +117,45 @@ function noteDeletions(tx: IDBTransaction, ids: "all" | readonly string[], keep:
 	const allKeys = ids === "all" ? tx.objectStore("sessions").getAllKeys() : null;
 }
 
+/**
+ * Games that come from a backup file and were not on this device before. If they had been
+ * deleted, the account is asked to take them back (src/account/sync.ts). They stay noted
+ * until it has them. Must be called before they are written, in the same transaction.
+ */
+function noteRestored(tx: IDBTransaction, ids: readonly string[]): void {
+	const kv = tx.objectStore("kv");
+	const here = tx.objectStore("sessions").getAllKeys();
+	const old = kv.get("restored");
+	old.onsuccess = () => {
+		const had = new Set(here.result as string[]);
+		const now = [...new Set([...((old.result as string[] | undefined) ?? []), ...ids.filter((id) => !had.has(id))])];
+		if (now.length) kv.put(now, "restored");
+	};
+}
+
+export async function restored(): Promise<string[]> {
+	return (await kvGet<string[]>("restored")) ?? [];
+}
+
+export async function restoredDone(ids: readonly string[]): Promise<void> {
+	await dropFrom("restored", ids);
+}
+
 export async function deletions(): Promise<string[]> {
 	return (await kvGet<string[]>("deletions")) ?? [];
 }
 
 /** The server knows about these; forget them, keeping any added meanwhile. */
 export async function deletionsDone(ids: readonly string[]): Promise<void> {
+	await dropFrom("deletions", ids);
+}
+
+async function dropFrom(key: "deletions" | "restored", ids: readonly string[]): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction("kv", "readwrite");
 	const kv = tx.objectStore("kv");
-	const old = kv.get("deletions");
-	old.onsuccess = () => kv.put(((old.result as string[] | undefined) ?? []).filter((id) => !ids.includes(id)), "deletions");
+	const old = kv.get(key);
+	old.onsuccess = () => kv.put(((old.result as string[] | undefined) ?? []).filter((id) => !ids.includes(id)), key);
 	await done(tx);
 }
 
@@ -211,16 +239,18 @@ export async function kvAll(): Promise<Record<string, unknown>> {
 	return out;
 }
 
-/** Bulk write used by import (one transaction; nothing is written if any put fails). */
+/** Bulk write used by import (one transaction; nothing is written if any put fails). `fromFile`: not from the account. */
 export async function bulkPut(
 	sessions: readonly SessionRecord[],
 	questions: readonly QuestionRecord[],
 	kv: Record<string, unknown> | null,
 	replace: boolean,
+	fromFile = false,
 ): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
 	noteDeletions(tx, replace ? "all" : [], new Set(sessions.map((s) => s.id)));
+	if (fromFile) noteRestored(tx, sessions.map((s) => s.id));
 	if (replace) for (const s of ["sessions", "questions"]) tx.objectStore(s).clear();
 	for (const s of sessions) tx.objectStore("sessions").put(s);
 	for (const q of questions) tx.objectStore("questions").put(q);

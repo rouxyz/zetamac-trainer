@@ -220,6 +220,9 @@ describe("item store", () => {
 		expect(del.items).toEqual([{ id: "g0-0", seq: 241, blob: null }]);
 		const back = (await s.post("/sync", { since: del.cursor, push: [{ id: "g0-0", blob: "BBBB" }] }, { token: a })).data;
 		expect(back.items).toEqual([]);
+		// Only when it is imported again on purpose.
+		const again = (await s.post("/sync", { since: del.cursor, push: [{ id: "g0-0", blob: "BBBB", back: true }] }, { token: a })).data;
+		expect(again.items).toEqual([{ id: "g0-0", seq: 243 }]);
 	});
 
 	it("refuses malformed or oversized uploads and other sites", async () => {

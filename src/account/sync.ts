@@ -28,8 +28,8 @@ export interface SyncState {
 	settingsAt: number;
 	/**
 	 * The version of the app that met items it could not read, null if there were none. They may be
-	 * from a newer version, so everything is fetched again after an update. Missing in states saved
-	 * before this was noted; those are looked through once as well.
+	 * from a newer version, so everything is looked through again after an update. Missing in states
+	 * saved before this was noted; those are looked through once as well.
 	 */
 	unread?: string | null;
 }
@@ -55,6 +55,9 @@ export interface Local {
 	/** Games the user deleted here that the server has not confirmed yet. */
 	deletions(): Promise<string[]>;
 	deletionsDone(ids: string[]): Promise<void>;
+	/** Games imported from a backup file that the account may have marked as deleted. */
+	restored(): Promise<string[]>;
+	restoredDone(ids: string[]): Promise<void>;
 	saveState(s: SyncState): Promise<void>;
 }
 
@@ -104,6 +107,7 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 		const games: Game[] = [];
 		const gone: string[] = [];
 		const deleted = new Set(await local.deletions());
+		const wanted = new Set(await local.restored());
 		for (const it of page.items) {
 			if (it.id === SETTINGS_ID) {
 				if (!it.blob) continue;
@@ -114,7 +118,11 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 				}
 				// Older than ours if two devices sent theirs at the same moment: then ours goes again.
 				if (typeof s?.at === "number") settingsAt = s.at;
-			} else if (it.blob === null) gone.push(it.id);
+			} else if (it.blob === null) {
+				// Deleted before it was imported here again: it goes back to the account below.
+				if (wanted.has(it.id) && here.has(it.id)) known.delete(it.id);
+				else gone.push(it.id);
+			}
 			else if (deleted.has(it.id)) continue; // about to be deleted there too
 			else if (it.blob === undefined || here.has(it.id)) known.add(it.id);
 			else {
@@ -137,6 +145,8 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 		received ||= games.length + drop.length > 0;
 		cursor = page.cursor;
 		await save();
+		const back = page.items.filter((it) => it.blob !== null && wanted.has(it.id)).map((it) => it.id);
+		if (back.length) await local.restoredDone(back);
 	};
 
 	for (let more = true; more; ) {
@@ -148,10 +158,13 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 	// Look again: a game may have been finished or deleted while fetching.
 	const deletions = await local.deletions();
 	here = new Set(await local.ids());
-	const out: { id: string; blob: string | null }[] = deletions.map((id) => ({ id, blob: null }));
+	const out: { id: string; blob: string | null; back?: true }[] = deletions.map((id) => ({ id, blob: null }));
 	const mine = await local.settings();
 	if (mine.at > settingsAt) out.push({ id: SETTINGS_ID, blob: await sealItem(key, SETTINGS_ID, mine) });
 	const fresh = [...here].filter((id) => !known.has(id));
+	const restored = new Set(await local.restored());
+	// Imported again before the account had even heard of the deletion: it still has these.
+	if (unread === null && restored.size) await local.restoredDone([...restored].filter((id) => known.has(id)));
 	let tooLong = false;
 	while (out.length || fresh.length) {
 		const batch = out.splice(0, PUSH);
@@ -163,7 +176,7 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 				tooLong = true;
 				continue;
 			}
-			batch.push({ id: g.session.id, blob });
+			batch.push({ id: g.session.id, blob, ...(restored.has(g.session.id) ? { back: true } : {}) });
 			size += blob.length;
 		}
 		fresh.unshift(...games.map((g) => g.session.id));
@@ -184,6 +197,14 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 			const p = await call<Page>("/sync", { since: cursor }, token);
 			await take(p);
 			more = p.more;
+		}
+		if (batch.some((b) => b.back)) {
+			// A server from before `back` leaves them deleted. Ask again after the next update, not every time.
+			const left = new Set(await local.restored());
+			if (batch.some((b) => left.has(b.id))) {
+				unread = app;
+				await save();
+			}
 		}
 	}
 	// Said only now, so that everything else is safe in the account first.
