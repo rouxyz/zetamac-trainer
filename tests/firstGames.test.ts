@@ -27,7 +27,7 @@ describe("the first games", () => {
 		expect(gettingStarted(buildProfile([], []))).toBe(true);
 		const { session, questions } = simulate(baseline, { start: 1e12, count: 200, seed: 4 });
 		expect(gettingStarted(buildProfile(questions, [session]))).toBe(false);
-		expect(gettingStarted(null)).toBe(false); // not loaded yet
+		expect(gettingStarted(null)).toBe(true); // nothing could be loaded
 	});
 
 	it("compares a score only with finished games, and says so plainly", () => {

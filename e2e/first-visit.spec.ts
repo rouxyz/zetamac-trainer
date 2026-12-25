@@ -84,6 +84,17 @@ test("the next day the score to beat is there, and the full game brings back the
 	await page.context().close();
 });
 
+test("leaving the full game early offers the short one", async ({ browser }, info) => {
+	const page = await newcomer(browser, info.project.use);
+	await page.getByRole("button", { name: "Start the full game" }).tap();
+	await answer(page, 5, 3000);
+	await page.getByRole("button", { name: "End game" }).tap();
+	await expect(results(page)).toContainText("Interrupted, so this score is not kept for comparison. Your answers still count.");
+	await results(page).getByRole("button", { name: "Play for 30 seconds" }).tap();
+	await expect(page.locator(".g-time")).toHaveText("Time: 30");
+	await page.context().close();
+});
+
 test("someone who is stuck is offered smaller numbers", async ({ browser }, info) => {
 	const page = await newcomer(browser, info.project.use);
 	await short(page).tap();
@@ -142,5 +153,9 @@ test("a browser that blocks storage can still be played in", async ({ browser })
 	await expect(home(page)).toContainText("not letting Zetadrill save anything");
 	await short(page).tap();
 	await expect(page.locator(".g-problem")).toHaveText(/\d+ [-+×÷] \d+/);
+	await page.getByRole("button", { name: "End game" }).tap();
+	await expect(results(page).getByRole("button", { name: "Try smaller numbers" })).toBeVisible();
+	await results(page).getByRole("button", { name: "Play again" }).tap();
+	await expect(page.locator("#game")).toBeVisible();
 	await context.close();
 });

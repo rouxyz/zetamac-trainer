@@ -20,8 +20,8 @@ import { sameSettings, settingsLabel } from "./views/common";
 export const SHORT_SEC = 30;
 const EASY = PRESETS.find((p) => p.id === "easy")!.settings;
 
-/** Whether the coach is still waiting for enough answers. */
-export const gettingStarted = (p: Profile | null): boolean => p !== null && needsCalibration(p);
+/** Whether the coach is still waiting for enough answers. No profile by the end of a game means storage is blocked. */
+export const gettingStarted = (p: Profile | null): boolean => p === null || needsCalibration(p);
 
 /**
  * Offer the short game first? Until any longer game has been finished, unless the
@@ -37,7 +37,7 @@ const play = (settings: GameSettings, text: string, primary = false) =>
 /** The full game: the settings from the Play page, which are Zetamac's unless changed. */
 export function fullGameButton(): HTMLElement {
 	const g = store.settings.game;
-	return play(g, JSON.stringify(g) === JSON.stringify(NORMAL) ? "Start the full game · 2 minutes" : `Start · ${settingsLabel(g)}`);
+	return play(g, sameSettings(g, NORMAL) && g.durationSec === NORMAL.durationSec ? "Start the full game · 2 minutes" : `Start · ${settingsLabel(g)}`);
 }
 
 /** The top of the home page for someone new: what this is, and two ways in. */
@@ -90,7 +90,7 @@ export function coachProgress(p: Profile): HTMLElement[] {
 
 /** One plain line under the score. `earlier`: finished games of the same kind before this one. */
 export function scoreLine(session: SessionRecord, earlier: readonly SessionRecord[]): string {
-	if (session.interrupted) return "Ended early, so this score is not kept for comparison. Your answers still count.";
+	if (session.interrupted) return "Interrupted, so this score is not kept for comparison. Your answers still count.";
 	if (!earlier.length) return "Your first score. That is the one to beat.";
 	const best = Math.max(...earlier.map((s) => s.score));
 	return session.score > best ? `Your best so far. It was ${best}.` : session.score === best ? "Level with your best." : `Your best so far is ${best}.`;
