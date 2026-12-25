@@ -7,7 +7,7 @@ import { allQuestions, allSessions, bulkPut, clearHistory, deletions, deletionsD
 import { isPlaying } from "../ui/play";
 import { adoptSettings, invalidate, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
-import { deriveKeys, newDataKey, normaliseUsername, rewrapDataKey, supported, unwrapDataKey } from "./crypto";
+import { deriveKeys, newDataKey, normaliseUsername, rewrapDataKey, sameKey, supported, unwrapDataKey } from "./crypto";
 import { shareIfDue, withdrawLater } from "./share";
 import { freshState, type Local, sync, type SyncState } from "./sync";
 
@@ -188,8 +188,9 @@ export async function logIn(username: string, password: string, replace = false)
 	const keys = await deriveKeys(username, password);
 	const r = await call<{ username: string; token: string; key: string }>("/login", { username, auth: keys.auth });
 	const key = await unwrapDataKey(keys.wrap, r.key);
-	// The same account again, after the server logged this device out: carry on where it was.
-	const before = account?.username === r.username ? account : null;
+	// The same account again, after the server logged this device out: carry on where it was. If it was
+	// deleted and made again under this name, its key is new, and nothing on the server is what it was.
+	const before = account?.username === r.username && (await sameKey(account.key, key)) ? account : null;
 	if (replace) {
 		await clearHistory();
 		await forgetSharing();
