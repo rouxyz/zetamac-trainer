@@ -199,11 +199,35 @@ Every Normal-range problem you miss or are clearly slow on is kept. It can retur
 
 ### 6.5 What the simulations say
 
-`tests/learner.ts` is a simulated learner with explicit assumptions. It was used to compare plans, and the result is worth knowing:
+`tests/learner.ts` is a simulated learner and `npm run simulate` compares ways of practising on many of them. **It cannot show what happens to real people.** It shows what would follow *if* the assumptions held, and which of them the answer hangs on.
+
+**What is compared.** The learner's true average Normal score the day after four weeks of practice, for the same practice minutes, on the same learners. The rules for calling a result were fixed before the coach was compared with anything; they are at the top of `scripts/compare-coach.ts`.
+
+**What is assumed.** Each learner draws a value for every row from the whole range. The sources give at most a direction; **every size is a guess**, which is why the ranges are wide.
+
+| Assumption | Range | Why |
+|---|---|---|
+| What a re-test teaches, against a new problem | ¼ to 4 times | More: recalling something missed, with feedback, is strong practice (Rowland, A4; Rawson & Dunlosky, A12). Less: 4 to 6 questions later is about 15 seconds, and short gaps teach little (Cepeda, A5). All of that is verbal material. |
+| What an answer against the pace bar teaches | ⅔ to 1½ times | More: speeded practice built fluency better (Fuchs, A10; Jazbutis, A12, only with practice every day or two, so the benefit is limited to that). Less: untimed practice carried over better to related facts (Jazbutis). A Normal game is timed already, so "no difference" is just as plausible. |
+| Hurrying for the pace bar | none to 10% quicker with twice the errors | People trade accuracy for speed (Heitz, A9). |
+| What an answer teaches after a wrong first try | −½ to 1½ | Below 0: the mistake is what gets learned (Siegler, A1). Above 1: a corrected mistake teaches more (Rowland, A4). Applies to plain games too. |
+| Speed gained from a better method | 0 to 30% per type | Learning curves jump when a method changes (Donner & Hardy, A12). |
+| Slowdown at first with a new method | 0 to 40%, fading over 30 answers | Guess. |
+| Chance that one shown first step changes the method | 1 to 30% | Guess. Half the types have nothing to gain, and 1 answer in 1,000 finds the method without help, in plain games too. |
+| Speed gained by knowing one exact × or ÷ problem | 0 to 50% | Gains are largely problem-specific (Delazer, A1). It fades unless the problem returns on later days, with a half-life that doubles each time (Settles & Meeder, A5). |
+| Answers of one type a day before returns fade | 15 to 150 | Practice within a day pays less and less (Schutte, A12). |
+| Benefit reaching each related type | 0 to 25% | Transfer is poor but not zero (Rickard, A1). |
+| Practice benefit fading per day | 0 to 2% | Guess; see the limitation in A5. |
+| How much faster narrow × and ÷ types improve | 1 to 4 times | Smaller pools of problems (§6.2). |
+
+Fixed guesses: a problem repeated within a session is 25% quicker with half the errors; without a clock people are 25% slower with 30% fewer errors; reading a first step takes half a second. Learners start between 15 and 65 (median 34), practise 5, 10 or 15 minutes on 3, 5 or 7 days a week, and learn at a speed set so that plain Normal games give about 12 points in four weeks at 10 minutes on weekdays, in line with what people report (A12).
+
+**Not modelled:** motivation, boredom, tiredness, skipping days, and whether anyone looks at the pace bar.
+
+**Earlier results,** from the simpler learner used until version 1.7, which modelled targeting only:
 
 - **The old engine did worse than simply playing Normal games,** by 1 to 4 points after 15 days.
 - **The new targeting is level with plain play:** between 0.8 points behind and 0.3 ahead after three weeks. Even a perfect chooser, which can see the learner's true state, gains only about 0.3 to 1.7 points over 12 days.
-- So choosing *what* to practise is a small lever. The larger bets are re-tests, pace pressure, methods and spreading practice over days. The simulation does not model those, so **only your checkpoint games can show whether they work.**
 
 ## 7. Reports
 

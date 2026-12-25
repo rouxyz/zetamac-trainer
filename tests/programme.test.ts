@@ -1,0 +1,134 @@
+// The simulator behind `npm run simulate`: does it do what it claims? Whether the coach
+// helps is deliberately not tested here, because the answer depends on assumptions.
+
+import { describe, expect, it } from "vitest";
+import { byAssumption, difference, type Pair, regress, slopes, verdict } from "../scripts/compare-coach";
+import { NORMAL, seeded, standardSource } from "../src/core/generate";
+import type { SessionPlan } from "../src/core/types";
+import { buildCoach, recommend } from "../src/engine/coach";
+import { buildProfile } from "../src/engine/profile";
+import { ASSUMED, type Assumptions, Learner, person, type Person, playSession, REALISTIC } from "./learner";
+import { policy, train } from "./programme";
+
+const having = (p: Person, a: Partial<Assumptions>): Person => ({ ...p, assumptions: { ...p.assumptions, ...a } });
+
+describe("simulated learner", () => {
+	it("scores in Normal games what score() says, item by item differences included", () => {
+		const p = person(3);
+		const still = new Learner({ ...p.spec, rate: () => 1e12 }, seeded(1), { ...p.assumptions, itemShare: 0, methodGain: 0, methodDip: 0, methodUptake: 0 }, { ...REALISTIC, unknown: 0 }, 3);
+		const src = standardSource(NORMAL, seeded(2));
+		let total = 0;
+		for (let i = 0; i < 250; i++) {
+			still.newDay();
+			total += playSession(still, { start: 0, mode: "standard", label: "", durationSec: 120, questionLimit: null, plan: null, settings: NORMAL, next: () => src() }).session.score;
+		}
+		// The question cut off by the bell costs about half a point.
+		expect(Math.abs(total / 250 + 0.4 - still.score())).toBeLessThan(1);
+	});
+
+	it("starts at the level it was given, and is the same person every time", () => {
+		for (const seed of [1, 2, 3, 40]) {
+			const p = person(seed);
+			const l = new Learner(p.spec, seeded(1), p.assumptions, REALISTIC, seed);
+			expect(l.score()).toBeCloseTo(p.traits.level, 6);
+			expect(person(seed).assumed).toEqual(p.assumed);
+		}
+	});
+
+	it("draws every assumption from its range, and the neutral world switches the coach's extras off", () => {
+		for (let seed = 1; seed <= 50; seed++) for (const i of ASSUMED) expect(person(seed).assumed[i.key]).toSatisfy((x: number) => x >= i.from && x <= i.to);
+		const n = person(7, "neutral");
+		expect(n.assumptions).toMatchObject({ repeatValue: 1, paceValue: 1, hurry: 0, mistakeValue: 1, methodGain: 0, methodDip: 0 });
+		expect(n.assumptions.daySaturation).toBe(person(7).assumptions.daySaturation);
+		expect(n.traits).toEqual(person(7).traits);
+	});
+
+	it("reacts to what is on screen, so the pace bar and re-tests change nothing in plain games", () => {
+		const p = person(11, "neutral");
+		const run = (a: Partial<Assumptions>, key: string) => train(having(p, a), policy(key), { days: 12, minutes: 5, daysPerWeek: 5 }).after;
+		expect(run({ paceValue: 0.67, hurry: 1 }, "plain")).toBe(run({ paceValue: 1.5 }, "plain"));
+		expect(run({ paceValue: 1.5 }, "coach")).toBeGreaterThan(run({ paceValue: 0.67 }, "coach"));
+		expect(run({ repeatValue: 4 }, "coach")).toBeGreaterThan(run({ repeatValue: 0.25 }, "coach"));
+		expect(run({ methodGain: 0.3, methodUptake: 0.3 }, "coach")).toBeGreaterThan(run({ methodDip: 0.4, methodUptake: 0.3 }, "coach"));
+	});
+});
+
+describe("simulated programme", () => {
+	it("gives every policy the same practice time", () => {
+		const p = person(21);
+		for (const key of ["plain", "coach", "noMethods", "best"]) expect(Math.abs(train(p, policy(key), { days: 7, minutes: 6, daysPerWeek: 5 }).minutes - 30), key).toBeLessThan(3);
+	});
+
+	it("plans exactly what the app's own coach would", () => {
+		const kinds = new Set<string>();
+		// Someone with many errors, so that method sessions come up too.
+		const p = person(Array.from({ length: 60 }, (_, i) => i + 1).find((s) => person(s).traits.errors > 0.17)!);
+		let n = 0;
+		train(p, policy("coach"), {
+			days: 12,
+			minutes: 8,
+			daysPerWeek: 5,
+			onPlan: (plan, seen) => {
+				if (n++ % 3 && kinds.has(plan.kind)) return;
+				kinds.add(plan.kind);
+				const real = recommend(buildCoach(seen.questions, seen.sessions, { now: seen.now, daysPerWeek: 5 }), buildProfile(seen.questions, seen.sessions, seen.now), seen);
+				// The forecast appears only in the wording of a checkpoint.
+				const same = ({ reasons, goal, ...rest }: SessionPlan) => (rest.kind === "checkpoint" ? rest : { ...rest, reasons, goal });
+				expect(same(plan)).toEqual(same(real));
+			},
+		});
+		expect([...kinds].sort()).toEqual(["builder", "calibration", "checkpoint", "method"]);
+	});
+
+	it("changes only what a variant says it changes", () => {
+		const p = person(5);
+		const played = (key: string) => train(p, policy(key), { days: 5, minutes: 10, daysPerWeek: 5 });
+		const plans = (key: string) => played(key).sessions.flatMap((s) => (s.plan && s.mode === "adaptive" ? [s.plan] : []));
+		expect(plans("noPace").every((x) => x.paceFactor === undefined && x.retest)).toBe(true);
+		expect(plans("noRetest").every((x) => !x.retest && (x.paceFactor !== undefined) === (x.kind === "builder"))).toBe(true);
+		expect(plans("noMethods").every((x) => x.kind === "builder" && x.retest)).toBe(true);
+		expect(plans("noBook").every((x) => !x.repair && x.components.every((c) => c.skill !== "deck"))).toBe(true);
+		expect(plans("noFocus").every((x) => x.components.every((c) => c.role === "mixed" || c.role === "repair"))).toBe(true);
+		for (const key of ["noFocus", "halfFocus", "blindFocus"]) for (const x of plans(key)) expect(x.components.reduce((a, c) => a + c.weight, 0)).toBeCloseTo(1, 6);
+	});
+});
+
+describe("comparison", () => {
+	const make = (f: (p: Person) => number, world: "varied" | "neutral" = "varied"): Pair[] =>
+		Array.from({ length: 300 }, (_, i) => {
+			const who = person(i + 1, world);
+			return { who, diff: f(who) + 0.8 * Math.sin(i * 12.9898) };
+		});
+
+	it("calls a result only when it holds in every group and in the neutral world", () => {
+		const neutral = make(() => 1.5, "neutral");
+		expect(verdict(make(() => 1.5), neutral, 1)).toBe("better");
+		expect(verdict(make(() => -1.5), make(() => -1.5, "neutral"), 1)).toBe("worse");
+		expect(verdict(make(() => 0.2), neutral, 1)).toBe("level");
+		// Large on average, but only because one assumption is generous.
+		expect(verdict(make((p) => (p.assumptions.paceValue > 1 ? 4 : 0)), neutral, 1)).toBe("depends");
+		// Large everywhere except where the extras do nothing.
+		expect(verdict(make(() => 1.5), make(() => 0, "neutral"), 1)).toBe("depends");
+		expect(verdict(make(() => 1.5), [], 1)).toBe("depends");
+		expect(verdict(make(() => 1.5).slice(0, 50), neutral, 1)).toBe("too few learners");
+	});
+
+	it("finds which assumption matters and where the answer flips", () => {
+		const ps = make((p) => 2 * Math.log2(p.assumptions.repeatValue) + 1);
+		const s = slopes(ps);
+		const top = s.reduce((a, b) => (Math.abs(b.high - b.low) > Math.abs(a.high - a.low) ? b : a));
+		expect(top.label).toBe(ASSUMED[0].label);
+		expect(top.flips).toBeGreaterThan(0.6);
+		expect(top.flips).toBeLessThan(0.8);
+		expect(byAssumption(ps)).toHaveLength(3 * ASSUMED.length);
+	});
+
+	it("gets textbook statistics right", () => {
+		const d = difference([1, 2, 3, 4, 5]);
+		expect(d.mean).toBe(3);
+		expect(d.hi - d.mean).toBeCloseTo(1.96 * Math.sqrt(2.5 / 5), 9);
+		const X = Array.from({ length: 40 }, (_, i) => [i % 7, (i * i) % 5]);
+		const { w } = regress(X, X.map(([a, b]) => 4 - 2 * a + 0.5 * b));
+		[4, -2, 0.5].forEach((v, i) => expect(w[i]).toBeCloseTo(v, 9));
+	});
+});
