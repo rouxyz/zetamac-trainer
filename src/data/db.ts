@@ -47,6 +47,9 @@ export function openDb(): Promise<IDBDatabase> {
 				db.close();
 				dbPromise = null;
 			};
+			// Closed by the browser: iOS does that to pages in the background, others when storage is
+			// cleared. Every later save would fail on the dead connection, so open a new one next time.
+			db.onclose = () => (dbPromise = null);
 			resolve(db);
 		};
 		r.onerror = () => {

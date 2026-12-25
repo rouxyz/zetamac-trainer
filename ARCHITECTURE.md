@@ -61,6 +61,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 
 **Storage rules:**
 - **Integrity.** A finished game is written in **one transaction** (session plus all its questions), with stable ids. A retry, or importing the same backup twice, can never create duplicates.
+- **Lost connection.** Browsers can close the database under a running page (iOS in the background, any browser when storage is cleared). `openDb()` then opens a new connection, so the next save works.
 - **Derived data.** Skill ratings, trends, review schedules, forecasts, weekly goals and the problem book are **not stored**. They are recomputed from the history (deterministic replay), so they cannot drift from it.
 - **Schema changes.** Bump `DB_VERSION`, add an `onupgradeneeded` step, and bump `BACKUP_VERSION` if the export shape changes. Import rejects backups from newer versions.
 

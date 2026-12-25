@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { forceCloseDatabase } from "fake-indexeddb";
 import { beforeEach, describe, expect, it } from "vitest";
 import { makeBackup, parseBackup } from "../src/data/backup";
 import {
@@ -15,6 +16,7 @@ import {
 	kvAll,
 	kvGet,
 	kvSet,
+	openDb,
 	saveSession,
 	sessionQuestions,
 } from "../src/data/db";
@@ -45,6 +47,14 @@ describe("IndexedDB persistence", () => {
 		await deleteSession(a.session.id);
 		expect((await allSessions()).map((s) => s.id)).toEqual([b.session.id]);
 		expect(await allQuestions()).toHaveLength(12);
+	});
+
+	it("still saves after the browser has closed the database under a running app", async () => {
+		// iOS does this to pages left in the background, and any browser when it clears storage.
+		forceCloseDatabase((await openDb()) as never);
+		const a = simulate(baseline, { start: 1000, count: 10 });
+		await saveSession(a.session, a.questions);
+		expect(await allSessions()).toHaveLength(1);
 	});
 
 	it("reset history keeps settings; reset all clears everything", async () => {
