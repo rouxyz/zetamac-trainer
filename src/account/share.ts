@@ -88,9 +88,10 @@ async function sendGames(id: string): Promise<void> {
 	const add = games.filter((x) => !there.has(x.g));
 	// A game deleted here is deleted from what was shared.
 	const remove = have.filter((g) => !here.has(g));
-	while ((add.length || remove.length) && store.settings.shareFull && store.settings.shareId === id) {
-		await call("/stats/games", { id, add: nextBatch(add), remove: remove.splice(0, 200) });
-	}
+	const on = () => store.settings.shareFull && store.settings.shareId === id;
+	// First and by themselves: they make room, and must go through even when no more games are taken.
+	while (remove.length && on()) await call("/stats/games", { id, add: [], remove: remove.splice(0, 200) });
+	while (add.length && on()) await call("/stats/games", { id, add: nextBatch(add) });
 }
 
 let running: Promise<void> = Promise.resolve();

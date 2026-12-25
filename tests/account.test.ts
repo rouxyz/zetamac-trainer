@@ -288,4 +288,17 @@ describe("sharing", () => {
 		await later.shareIfDue();
 		expect(await c.rows("SELECT (SELECT COUNT(*) FROM stats) + (SELECT COUNT(*) FROM shared_games)")).toBe(0);
 	});
+
+	it("goes on once 2,000 games are shared, and still deletes those deleted here", async () => {
+		const c = cloud();
+		const d = await sharing(c);
+		// Older games of the same person, which are no longer among the newest 2,000 on the device.
+		await c.env.DB.prepare("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1996) INSERT INTO shared_games (k, g, data) SELECT (SELECT k FROM stats), printf('%032x', i), '{}' FROM n").run();
+		await d.deleteSession((await d.games())[0]);
+		const g = played(5, 60);
+		await d.saveSession(g.session, g.questions);
+		d.invalidate();
+		await d.shareIfDue(true);
+		expect([await c.rows("SELECT COUNT(*) FROM shared_games"), await c.rows("SELECT COUNT(*) FROM shared_games WHERE data = '{}'")]).toEqual([4, 0]);
+	});
 });
