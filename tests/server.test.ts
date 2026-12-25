@@ -20,7 +20,9 @@ function server(over: Partial<Env> = {}) {
 	};
 	const captcha = async (answer = "mukape", ip?: string) => ({ token: (await post("/captcha", {}, { ip })).data.token as string, answer });
 	const signup = async (username: string, auth = key(1), ip?: string) => post("/signup", { username, auth, key: "d3JhcHBlZA==", captcha: await captcha("mukape", ip) }, { ip });
-	return { post, captcha, signup, env };
+	/** What Cloudflare runs once a day (wrangler.toml). */
+	const daily = () => worker.scheduled(undefined, env);
+	return { post, captcha, signup, daily, env };
 }
 
 describe("captcha", () => {
@@ -387,6 +389,24 @@ describe("counting players", () => {
 		expect(await w.one("SELECT MIN(day) FROM here")).toBe(20_001);
 		// What stays is a day, a number of days and a count.
 		expect(Object.keys((await w.env.DB.prepare("SELECT * FROM days").first<object>())!).sort()).toEqual(["day", "gap", "n"]);
+	});
+
+	it("deletes on time even if nobody opens the app again", async () => {
+		const w = world();
+		w.at(20_000);
+		await w.device()();
+		await w.post("/stats", { id: "ab".repeat(16), stats: { v: 1, days: 4, curve: [], types: {} } });
+		await w.post("/login", { username: "ada", auth: key(1) });
+		w.at(20_001);
+		await w.daily();
+		expect([await w.one("SELECT COUNT(*) FROM here"), await w.one("SELECT COUNT(*) FROM stats")]).toEqual([1, 1]);
+		w.at(20_002, -11 * 3_600_000);
+		await w.daily();
+		expect([await w.one("SELECT COUNT(*) FROM here"), await w.one("SELECT COUNT(*) FROM hits")]).toEqual([0, 0]);
+		expect(await w.on(20_000)).toBe(1); // the totals stay
+		w.at(20_000 + 26 * 30);
+		await w.daily();
+		expect(await w.one("SELECT COUNT(*) FROM stats")).toBe(0);
 	});
 
 	it("refuses anything odd, and stops at its limits while accounts carry on", async () => {

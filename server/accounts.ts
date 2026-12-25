@@ -290,11 +290,9 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			await limit(db, `stats|${ip}`, 30, HOUR, now);
 			const data = JSON.stringify(cleanStats(body.stats));
 			await mayShare(db, k);
-			const month = Math.floor(now / (30 * 24 * HOUR));
 			await db.batch([
-				db.prepare("DELETE FROM shared_games WHERE k IN (SELECT k FROM stats WHERE month < ?)").bind(month - STATS_MONTHS),
-				db.prepare("DELETE FROM stats WHERE month < ?").bind(month - STATS_MONTHS),
-				db.prepare("INSERT INTO stats (k, month, data) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET month = excluded.month, data = excluded.data").bind(k, month, data),
+				...oldStats(db, now),
+				db.prepare("INSERT INTO stats (k, month, data) VALUES (?, ?, ?) ON CONFLICT (k) DO UPDATE SET month = excluded.month, data = excluded.data").bind(k, monthOf(now), data),
 			]);
 			return {};
 		}
@@ -399,6 +397,12 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 	}
 	throw new Refuse(404, "not_found");
 }
+
+const monthOf = (now: number) => Math.floor(now / (30 * DAY));
+
+/** Deletes what was shared and not refreshed for two years. */
+const oldStats = (db: Database, now: number): Statement[] =>
+	["DELETE FROM shared_games WHERE k IN (SELECT k FROM stats WHERE month < ?)", "DELETE FROM stats WHERE month < ?"].map((s) => db.prepare(s).bind(monthOf(now) - STATS_MONTHS));
 
 async function statsKey(secret: string, id: unknown): Promise<string> {
 	if (!isStr(id, /^[0-9a-f]{32}$/)) throw new Refuse(400, "bad_request");
@@ -524,6 +528,21 @@ async function sync(db: Database, user: User, body: Body, dbSize: number, now: n
 
 /** `newWord` picks the letters for each captcha; tests pass a known word. */
 export const createWorker = (newWord: () => string = captchaWord) => ({
+	/**
+	 * Runs once a day (wrangler.toml). Requests delete old rows as well, but only of their own
+	 * kind, and README.md promises when things are gone also if nobody comes by.
+	 */
+	async scheduled(_event: unknown, env: Env): Promise<void> {
+		await setUp(env.DB);
+		const now = Date.now();
+		await env.DB.batch([
+			env.DB.prepare("DELETE FROM here WHERE day < ?").bind(Math.floor(now / DAY) - 1),
+			env.DB.prepare("DELETE FROM hits WHERE expires <= ?").bind(now),
+			env.DB.prepare("DELETE FROM tokens WHERE expires <= ?").bind(now),
+			...oldStats(env.DB, now),
+		]);
+	},
+
 	async fetch(req: Request, env: Env): Promise<Response> {
 		const origin = req.headers.get("Origin");
 		const allowed = origin !== null && env.ORIGINS.split(",").includes(origin);

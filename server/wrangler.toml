@@ -11,6 +11,10 @@ enabled = true
 [observability.logs]
 invocation_logs = false
 
+# Just after midnight UTC: deletes what is out of date (accounts.ts, `scheduled`).
+[triggers]
+crons = ["11 0 * * *"]
+
 [vars]
 ORIGINS = "https://rouxyz.github.io"
 MAX_USERS = "200"
