@@ -36,10 +36,18 @@ export function setFinishHandler(fn: (f: Finished) => void): void {
 	onFinish = fn;
 }
 
-let current: { game: Game; config: GameConfig; sampler: Sampler | null; raf: number; savedAt: number; typed: string } | null = null;
+interface Playing {
+	game: Game;
+	config: GameConfig;
+	sampler: Sampler | null;
+	raf: number;
+	/** Set while a save of the answers so far is waiting to run. */
+	saving: number;
+	/** What was in the answer box when the game was paused. */
+	typed: string;
+}
+let current: Playing | null = null;
 let wired = false;
-/** How often a running game saves its answers so far. */
-const DRAFT_EVERY = 5000;
 
 function uuid(): string {
 	return typeof crypto.randomUUID === "function"
@@ -132,7 +140,7 @@ export function startGame(config: GameConfig): void {
 		now: () => performance.now(),
 		wall: () => Date.now(),
 	});
-	current = { game, config, sampler, raf: 0, savedAt: -Infinity, typed: "" };
+	current = { game, config, sampler, raf: 0, saving: 0, typed: "" };
 	game.start();
 	renderQuestion();
 	renderStatus(true);
@@ -202,7 +210,7 @@ function onInput(): void {
 		if (c.game.state === "over") return end();
 		renderQuestion();
 		renderStatus();
-		if (performance.now() - c.savedAt >= DRAFT_EVERY) saveDraft();
+		saveDraftSoon(c);
 	} else if (res.kind === "wrong") {
 		if (store.settings.highlightWrong) input.classList.add("wrong");
 		const q = c.game.question;
@@ -229,7 +237,7 @@ function pause(): void {
 	paceAnim?.pause();
 	cancelAnimationFrame(c.raf);
 	$(".g-paused").hidden = false;
-	saveDraft();
+	saveDraft(c);
 }
 
 function resume(): void {
@@ -244,14 +252,21 @@ function resume(): void {
 	loop();
 }
 
-/**
- * Keep the answers so far, in case the page never comes back. Done during the game and not only when it is
- * put away, because a page that is closed or killed gets no chance to: WebKit drops what it writes while closing.
- */
-function saveDraft(): void {
-	const c = current!;
-	c.savedAt = performance.now();
+/** Keep the answers so far, in case the page never comes back. */
+function saveDraft(c: Playing): void {
 	void kvSet("draft", { session: buildSession(c.game, c.config, true), records: [...c.game.records] }).catch(() => {});
+}
+
+/**
+ * The same during a game, because a page that is closed, left or killed may get no chance to: WebKit drops
+ * what it writes while closing. All answers go in each time, so the wait grows with the game: 20 ms after
+ * the first answer, 1 second after 50, and never more than 5.
+ */
+function saveDraftSoon(c: Playing): void {
+	c.saving ||= window.setTimeout(() => {
+		c.saving = 0;
+		if (current === c && c.game.state === "running") saveDraft(c);
+	}, Math.min(5000, c.game.records.length * 20));
 }
 
 function buildSession(game: Game, config: GameConfig, interrupted: boolean): SessionRecord {

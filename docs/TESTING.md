@@ -55,7 +55,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 
 `e2e/ios.spec.ts` brings about what tends to go wrong on an iPhone, and runs in both browsers too:
 - **updates:** a new version is offered and loads with one tap, also when a second one arrives first; never on a first visit, never over a game;
-- **interruptions:** putting the app away pauses the game and one tap carries on; answers survive the page being killed without warning; a game is saved although the connection to the storage was cut; a new day is noticed without a restart;
+- **interruptions:** putting the app away pauses the game and one tap carries on; answers survive leaving for another site and the page being killed without warning; a game is saved although the connection to the storage was cut; a new day is noticed without a restart;
 - **keyboard:** every way into a game focuses the answer box inside the tap itself; the game fits above the keyboard, also with the phone on its side; the ± key works by touch;
 - **older or restricted Safari:** the functions Safari 15.0 lacks are taken away, and all storage is blocked;
 - **export** through the share sheet.
@@ -73,7 +73,8 @@ Most important first. Do 1 to 9 in the Home Screen app, and 1 to 4 in a Safari t
 - [ ] **1. The keyboard opens by itself.** Tap Start on Home. The number pad opens at once with the cursor in the Answer box, without a second tap. Do the same with Play again on the results, and with Train → Start session.
 - [ ] **2. Leaving and coming back.** Answer five questions, note the time, switch to another app for 10 seconds, and return. It says Paused and the time has not moved. One tap brings back the game *and the keyboard*, and the next answer counts. Repeat with the phone locked for a minute instead.
 - [ ] **3. Getting the keyboard back.** During a game, close the keyboard with the key above it. Tap an empty part of the screen: the keyboard opens again and stays open.
-- [ ] **4. Swiping the app away.** Play for about 20 seconds, open the app switcher and swipe the app away at once. Relaunch: "Recovered answers from an unfinished game" appears, and History has the game marked "interrupted" with all but, at most, the answers of the last 5 seconds.
+- [ ] **4. Swiping the app away.** Play for about 20 seconds, open the app switcher and swipe the app away at once. Relaunch: "Recovered answers from an unfinished game" appears, and History has the game marked "interrupted" with all the answers except, at most, one given in the last second.
+  Also in a Safari tab opened from a link on another site: go back to that site after a few answers, then open Zetadrill again. The game is either still there, paused, or recovered in the same way.
 - [ ] **5. Storage after a long time in the background.** Play a game. Without closing the app, use the camera and a few large apps for 10 minutes. Return and play another. The results say "Saved", and History has both games.
 - [ ] **6. Offline.** Open the Home Screen app once while online. Turn on Airplane mode, swipe the app away and open it again: it opens normally, a game is saved, and Stats opens.
 - [ ] **7. Updates.** After the next release, open the app while online. "Update ready" appears within a few seconds, never over a game. Tap it: the page reloads, and Settings → About shows the new version. For the release after that, leave the app in the background overnight and bring it back instead: the button appears then too.

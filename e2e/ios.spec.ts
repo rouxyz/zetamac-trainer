@@ -113,6 +113,26 @@ test.describe("interruptions", () => {
 		await expect(page.locator("#app")).toContainText("Normal · 120 s");
 	});
 
+	test("leaving for another site in the first seconds of a game keeps every answer; going back within the app keeps the game", async ({ page }) => {
+		const elsewhere = await serveApp();
+		await page.goto(elsewhere.url);
+		await page.goto("/");
+		await page.locator("#tabs").getByText("Play", { exact: true }).click();
+		await start(page).click();
+		await answer(page, 3);
+		await page.goBack();
+		await expect(page).toHaveURL(/\/$/);
+		await expect(page.locator(".g-score")).toHaveText("Score: 3");
+		await answer(page, 1, 3);
+		await page.waitForTimeout(300);
+		await page.goBack();
+		await expect(page).toHaveURL(elsewhere.url);
+		await page.goto("/#/history");
+		await expect(page.locator("#toast")).toContainText("Recovered answers");
+		await expect(page.getByRole("link", { name: "interrupted" })).toHaveText(/4$/);
+		await elsewhere.stop();
+	});
+
 	test("a game survives the page going away without warning", async ({ page, context }) => {
 		// Swiped away in the app switcher, or stopped for its memory: the page is not told, so it cannot save at that moment.
 		await page.addInitScript(() => {
@@ -120,10 +140,8 @@ test.describe("interruptions", () => {
 		});
 		await page.reload();
 		await start(page).click();
-		await answer(page, 3);
-		await page.waitForTimeout(5000); // it saves every few seconds
-		await answer(page, 1, 3);
-		await page.waitForTimeout(500);
+		await answer(page, 4);
+		await page.waitForTimeout(300);
 		await page.close();
 		const again = await context.newPage();
 		await again.goto("/");

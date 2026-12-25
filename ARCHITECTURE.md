@@ -79,7 +79,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
   - the answers so far are written as a `draft`.
 
   If iOS kills the page, the next launch saves the draft as an interrupted session.
-- **Closed or killed without warning.** The draft is also written during a game, with the first answer and then at most every 5 seconds. A page that is being closed cannot be relied on to save: WebKit drops database writes started at that moment. So at most the last few seconds of answers are lost.
+- **Left, closed or killed mid-game.** A page that is going away cannot be relied on to save: WebKit drops database writes started at that moment, whether the player went back to another site, reloaded, or closed the tab. So the draft is also written during the game, soon after each answer: within 0.1 s for the first few, 1 s at 50 answers, 2 s at 100, and never more than 5 s. Answers given in that last moment can be lost; Chromium saves those too when the page is left. Going back *within* the app during a game changes the address but keeps the game.
 - **Saving.** When a game ends, it is saved with up to 3 retries. The results screen appears immediately and reports whether the save succeeded.
 
 ## iOS input design
