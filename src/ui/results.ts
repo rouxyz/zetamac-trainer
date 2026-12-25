@@ -2,8 +2,10 @@
 // data-grounded session report once the session has been saved.
 
 import { fmtPct, fmtSec, median } from "../core/stats";
-import { coachInsights, sessionReport } from "../engine/insights";
+import { coachInsights, type Insight, sessionReport } from "../engine/insights";
 import { h, mount } from "./dom";
+import { coachProgress, gettingStarted, lookSection, otherGame, scoreLine } from "./firstGames";
+import { mayNotKeep } from "./install";
 import { type Finished, planConfig, startGame } from "./play";
 import { data, nextPlan, store } from "./store";
 import { dayNote } from "./views/home";
@@ -19,8 +21,22 @@ export function showResults(f: Finished, onClose: () => void): void {
 		overlay.hidden = true;
 		onClose();
 	};
+	// Until the coach has enough answers, the screen is about this game and what comes of it.
+	const first = gettingStarted(store.profile);
+	// Its room is kept from the start, so the buttons do not move when it is filled in.
+	const line = h("p", { class: "score-line" }, session.interrupted && records.length ? scoreLine(session, []) : "");
+	const other = first ? otherGame(session, f.config) : null;
 	const status = h("div", { class: "small muted" }, "Saving…");
 	const report = h("div");
+	const notes = h("div");
+	const tiles = h(
+		"div",
+		{ class: "tiles" },
+		tile(String(attempted.length), "Attempted"),
+		tile(String(session.withErrors), "With errors"),
+		tile(fmtPct(attempted.length ? firstTry / attempted.length : NaN), "First-try accuracy"),
+		tile(fmtSec(median(times)), "Median time"),
+	);
 	const again = h(
 		"button",
 		{ class: "btn primary big", type: "button", onclick: () => startGame(f.config) },
@@ -45,18 +61,13 @@ export function showResults(f: Finished, onClose: () => void): void {
 				h("div", { class: "muted" }, session.label),
 				h("div", { class: "hero", style: "margin-top:8px" }, String(session.score)),
 				h("div", { class: "muted small", style: "margin-top:6px" }, session.durationSec === null ? "correct" : "score"),
+				first ? line : null,
 			),
-			h(
-				"div",
-				{ class: "tiles" },
-				tile(String(attempted.length), "Attempted"),
-				tile(String(session.withErrors), "With errors"),
-				tile(fmtPct(attempted.length ? firstTry / attempted.length : NaN), "First-try accuracy"),
-				tile(fmtSec(median(times)), "Median time"),
-			),
-			h("div", { style: "margin:20px 0 8px" }, again),
+			first ? null : tiles,
+			h("div", { class: "stack-buttons", style: "margin:20px 0 8px" }, again, other),
 			status,
 			report,
+			first && records.length ? [h("h2", null, "This game"), tiles, notes] : null,
 			records.length
 				? h(
 						"details",
@@ -74,6 +85,7 @@ export function showResults(f: Finished, onClose: () => void): void {
 		status.textContent = "Nothing answered, so nothing was saved.";
 		return;
 	}
+	if (first) mount(report, lookSection(records));
 	void f.saved.then(async (ok) => {
 		if (!ok) {
 			status.textContent = "Could not save this game to on-device storage. Export your data from Settings.";
@@ -88,14 +100,24 @@ export function showResults(f: Finished, onClose: () => void): void {
 		const lines = [...coachInsights(d.coach, session, records, d.questions, d.sessions), ...rep.insights];
 		const next = nextPlan(d);
 		store.plan = next;
+		if (first) line.textContent = scoreLine(session, prevSessions.filter((s) => s.label === session.label && !s.interrupted));
+		if (gettingStarted(d.profile)) {
+			status.append(...mayNotKeep(d.sessions.length));
+			// After a plain game the buttons above already say what to play next.
+			const offered = session.mode === "standard" && (other !== null || session.durationSec === 120);
+			mount(
+				report,
+				lookSection(records),
+				h("h2", null, "Suggested next"),
+				h("div", { class: "card" }, coachProgress(d.profile), offered ? null : h("button", { class: "btn small primary", type: "button", onclick: () => startGame(planConfig(next)) }, "Start a full game")),
+			);
+			mount(notes, insights(lines));
+			return;
+		}
 		mount(
 			report,
 			h("h2", null, "Report"),
-			h(
-				"ul",
-				{ class: "insights" },
-				lines.map((i) => h("li", { class: i.tone }, i.text)),
-			),
+			insights(lines),
 			h("h2", null, "Suggested next"),
 			h(
 				"div",
@@ -121,6 +143,8 @@ export function showResults(f: Finished, onClose: () => void): void {
 		);
 	});
 }
+
+const insights = (lines: readonly Insight[]) => h("ul", { class: "insights" }, lines.map((i) => h("li", { class: i.tone }, i.text)));
 
 function tile(v: string, k: string): HTMLElement {
 	return h("div", { class: "tile" }, h("div", { class: "v" }, v), h("div", { class: "k" }, k));

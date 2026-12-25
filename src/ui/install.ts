@@ -76,7 +76,7 @@ function steps(g: Guide): Step[] {
 		case "ios-in-app":
 		case "android-in-app": {
 			const browser = g === "ios-in-app" ? "Safari" : "Chrome";
-			return [["Look for ", icon(g === "ios-in-app" ? "more" : "dots"), " on this screen and tap ", b(`Open in ${browser}`), " or ", b("Open in browser"), "."], ["Can't find it? Copy the link below and paste it into ", browser, "."], ["This guide comes up again there, with the next steps."]];
+			return [["Look for ", icon(g === "ios-in-app" ? "more" : "dots"), " on this screen and tap ", b(`Open in ${browser}`), " or ", b("Open in browser"), "."], ["Can't find it? Copy the link below and paste it into ", browser, "."]];
 		}
 	}
 }
@@ -121,15 +121,32 @@ function tutorial(g: Guide, games: number, installed: () => void): HTMLElement {
 		null,
 		button ?? h("ol", { class: "steps" }, steps(g).map((x) => h("li", null, h("span", null, x)))),
 		inApp ? h("button", { class: "btn", type: "button", onclick: copyLink }, "Copy link") : null,
+		inApp && games ? h("p", { class: "small muted", style: "margin-top:12px" }, bringGames(games, "Your browser starts empty.", "there")) : null,
 		g.startsWith("ios") && !inApp ? h("p", { class: "small muted", style: "margin-top:12px" }, separateGames(games)) : null,
 	);
 }
 
 /** iPhone gives a Home Screen app its own storage, so games do not carry over by themselves. */
 function separateGames(games: number): (Node | string)[] {
-	if (status()) return ["Then log in to your account in the new app, and your games will be there."];
-	if (!games || !accountsAvailable()) return ["Do this before you start playing: iPhone keeps the app's games separate from this browser's."];
-	return [`iPhone keeps the app's games separate from this browser's. To bring your ${games === 1 ? "game" : `${games} games`}, `, h("a", { href: "#/account" }, "make an account"), " here first, then log in to the new app."];
+	if (!games && !status()) return ["Do this before you start playing: iPhone keeps the app's games separate from this browser's."];
+	return bringGames(games, "iPhone keeps the app's games separate from this browser's.", "to the new app");
+}
+
+/** How to have the games from here in another browser or the Home Screen app, which start with none. */
+function bringGames(games: number, why: string, where: string): (Node | string)[] {
+	if (status()) return [`${why} Log in to your account ${where}, and your games will be there.`];
+	if (!accountsAvailable()) return [why];
+	return [`${why} To bring your ${games === 1 ? "game" : `${games} games`}, `, h("a", { class: "link", href: "#/account" }, "make an account"), ` here first, then log in ${where}.`];
+}
+
+/**
+ * Inside another app, what to add to "Saved." after the first games: people who leave
+ * from the results never see the guide, and come back to an empty app.
+ */
+export function mayNotKeep(games: number): (Node | string)[] {
+	const g = guideFor(navigator.userAgent);
+	if (!g?.endsWith("in-app") || status()) return [];
+	return [" But the app you are in may not keep your games. ", h("button", { class: "link", style: "padding:6px 0", type: "button", onclick: () => showGuide(g, games) }, `Open Zetadrill in ${g === "ios-in-app" ? "Safari" : "Chrome"} instead`)];
 }
 
 async function copyLink(): Promise<void> {
@@ -142,7 +159,7 @@ async function copyLink(): Promise<void> {
 	}
 }
 
-/** Call when the home page is shown. Returns whether the guide is about to come up. */
+/** Call when the home page is shown. Returns whether the guide is waiting to come up (see openSoon). */
 export function offerInstall(games: number): boolean {
 	const g = guideFor(navigator.userAgent);
 	if (isInstalled()) remind.done(); // Android shares this with the browser
