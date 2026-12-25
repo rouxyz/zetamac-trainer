@@ -232,6 +232,41 @@ describe("anonymous stats", () => {
 	});
 });
 
+describe("sharing from one address", () => {
+	const person = (n: number) => n.toString(16).padStart(32, "0");
+	const stats = { v: 1, days: 4, curve: [], types: {} };
+	const games = (questions: number, count = 20) =>
+		Array.from({ length: count }, (_, i) => ({ g: person(i), game: { d: 1, n: 0, gap: null, kind: "standard", sec: 120, score: 2, quit: 0, normal: 1, focus: [], q: Array(questions).fill([1, 4, 5, 900, 500, 3, -1]) } }));
+	beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+	afterEach(() => void vi.useRealTimers());
+
+	it("cannot use up the day for everyone else", async () => {
+		const s = server();
+		await s.post("/stats", { id: person(1), stats });
+		await s.post("/stats", { id: person(2), stats }, { ip: "2.2.2.2" });
+		const start = Date.now();
+		for (let n = 0; n < 1200; n++) {
+			vi.setSystemTime(start + Math.floor(n / 120) * 3_600_001); // as fast as the hourly limit allows
+			await s.post("/stats/games", { id: person(1), add: games(1, 1) });
+		}
+		expect((await s.post("/stats/games", { id: person(2), add: games(1, 1) }, { ip: "2.2.2.2" })).data).toEqual({});
+	});
+
+	it("cannot fill the database, while a first share of 2,000 games fits in a day", async () => {
+		const s = server();
+		const start = Date.now();
+		const send = async (id: number, questions: number, n: number) => {
+			vi.setSystemTime(start + Math.floor(n / 50) * 3_600_001);
+			if (n % 100 === 0) await s.post("/stats", { id: person(id), stats });
+			return (await s.post("/stats/games", { id: person(id), add: games(questions) })).status;
+		};
+		for (let n = 0; n < 100; n++) expect(await send(1, 60, n)).toBe(200);
+		let more = 0;
+		while (more < 200 && (await send(2, 1000, 100 + more)) === 200) more++;
+		expect(more).toBeLessThan(20);
+	});
+});
+
 describe("item store", () => {
 	it("keeps accounts apart, pages through items in order, and never revives a deleted one", async () => {
 		const s = server();

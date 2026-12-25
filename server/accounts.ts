@@ -88,6 +88,12 @@ export const MAX_SHARED_GAMES = 2000;
  */
 const SHARING_MAX_DB = 250_000_000;
 const SHARED_PUSHES_A_DAY = 1000;
+/**
+ * And from one address, so that nobody can use all of that up. In questions: 2,000 games of
+ * 120 s have about 120,000. A request counts for at least PUSH_COST, however little is in it.
+ */
+const SHARED_QUESTIONS_PER_ADDRESS = 300_000;
+const PUSH_COST = 500;
 /** For the same reason, counting stops for the day here. Each device costs ten to twenty rows. */
 export const MAX_COUNTED_A_DAY = 4000;
 /** Per address, where a whole school can share one. */
@@ -324,10 +330,11 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			const add = list(body.add, MAX_SHARE_PUSH).flatMap((x) => {
 				const { g, game } = (x ?? {}) as { g?: unknown; game?: unknown };
 				const clean = cleanGame(game);
-				return clean ? [{ g: key(g), data: JSON.stringify(clean) }] : [];
+				return clean ? [{ g: key(g), data: JSON.stringify(clean), questions: clean.q.length }] : [];
 			});
 			const remove = list(body.remove, 200).map(key);
 			if (add.length) {
+				await limit(db, `questions|${ip}`, SHARED_QUESTIONS_PER_ADDRESS, DAY, now, Math.max(PUSH_COST, add.reduce((n, x) => n + x.questions, 0)));
 				await limit(db, "games", SHARED_PUSHES_A_DAY, 24 * HOUR, now);
 				await mayShare(db, k, true);
 				const mine = (await db.prepare("SELECT COUNT(*) AS n FROM shared_games WHERE k = ?").bind(k).first<{ n: number }>())!.n;
@@ -424,7 +431,7 @@ function num(v: unknown, lo: number, hi: number): number {
 }
 
 /** One shared game, rebuilt from checked values like the stats below; null if anything is off. */
-function cleanGame(x: unknown): unknown {
+function cleanGame(x: unknown): ReturnType<typeof checkedGame> | null {
 	try {
 		return checkedGame(x);
 	} catch {
@@ -432,7 +439,7 @@ function cleanGame(x: unknown): unknown {
 	}
 }
 
-function checkedGame(x: unknown): unknown {
+function checkedGame(x: unknown) {
 	const g = (typeof x === "object" && x !== null ? x : {}) as Record<string, unknown>;
 	if (!isStr(g.kind, /^[a-z]{1,12}$/) || !Array.isArray(g.focus) || g.focus.length > 6 || !Array.isArray(g.q) || g.q.length === 0 || g.q.length > 2000) throw new Refuse(400, "bad_request");
 	return {
