@@ -272,8 +272,14 @@ export async function changePassword(current: string, next: string): Promise<voi
 	const a = await latest();
 	if (!a?.token) throw new ApiError("logged_out");
 	const [was, now] = await Promise.all([deriveKeys(a.username, current), deriveKeys(a.username, next)]);
-	const wrapped = await rewrapDataKey(was.wrap, now.wrap, a.wrapped).catch(() => {
-		throw new ApiError("wrong_password");
+	const relock = (wrapped: string) => rewrapDataKey(was.wrap, now.wrap, wrapped);
+	const wrapped = await relock(a.wrapped).catch(async () => {
+		// Either that is the wrong password, or it was changed before and only the answer got lost.
+		// Then the server has the key as it is now. (The log-in this makes ends with the change below.)
+		const r = await call<{ key: string }>("/login", { username: a.username, auth: was.auth }).catch((e) => {
+			throw e instanceof ApiError && e.code === "wrong_login" ? new ApiError("wrong_password") : e;
+		});
+		return relock(r.key);
 	});
 	await call("/password", { auth: was.auth, newAuth: now.auth, newKey: wrapped }, a.token);
 	const kept = await latest();

@@ -195,3 +195,21 @@ describe("changing accounts while something else is going on", () => {
 		expect(await reopened.games()).toEqual(hers);
 	});
 });
+
+describe("changing the password", () => {
+	it("works again after an answer got lost, with the password that now applies", async () => {
+		const c = cloud();
+		const d = await device(c);
+		await save(d, 1);
+		await d.signUp("ada", PASSWORD);
+		c.net.after = async (path) => (path === "/password" ? lost() : undefined);
+		await expect(d.changePassword(PASSWORD, "eleven blue lamps")).rejects.toMatchObject({ code: "offline" });
+		c.net.after = async () => {};
+		await expect(d.changePassword(PASSWORD, "eleven blue lamps")).rejects.toMatchObject({ code: "wrong_password" });
+		await d.changePassword("eleven blue lamps", "seven green kettles");
+		const other = await device(c);
+		await other.logIn("ada", "seven green kettles");
+		expect(await other.games()).toEqual(await d.games());
+		expect(await c.rows("SELECT COUNT(*) FROM tokens")).toBe(2); // the two devices
+	});
+});
