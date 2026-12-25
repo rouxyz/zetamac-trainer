@@ -96,6 +96,50 @@ test("leaving the full game early offers the short one", async ({ browser }, inf
 	await page.context().close();
 });
 
+test("a first game cut short is recovered, and a second window during a game does not count it twice", async ({ browser }, info) => {
+	const page = await newcomer(browser, info.project.use);
+	const reopen = async () => {
+		const p = await page.context().newPage();
+		await p.clock.install({ time: new Date(START.getTime() + 60_000) });
+		await p.goto("/");
+		await expect(p.locator("#toast")).toContainText("Recovered answers");
+		return p;
+	};
+	await short(page).tap();
+	await answer(page, 4, 3000);
+	await page.clock.runFor(1000);
+	const second = await reopen();
+	// Not a finished game, so there is no score to beat yet, but the answers count.
+	await expect(home(second)).toContainText("How fast is your mental maths?");
+	await expect(home(second)).toContainText("Your coach: 4 of 120 answers");
+	await expect(short(second)).toBeInViewport();
+	// The first window plays on to the end: the whole game takes the place of its part.
+	await answer(page, 2, 3000);
+	await page.clock.fastForward(13_000);
+	await expect(results(page).locator(".hero")).toHaveText("6");
+	await expect(results(page)).toContainText("Your first score. That is the one to beat.");
+	await expect(results(page)).toContainText("Your coach: 6 of 120 answers");
+	await second.reload();
+	await expect(home(second)).toContainText("Your score to beat: 6");
+	await expect(home(second)).toContainText("Your coach: 6 of 120 answers");
+	await second.goto("/#/history");
+	await expect(home(second).locator('a[href^="#/history/"]:not([href$="compare"])')).toHaveCount(1);
+	// Closed in the middle of the next one: the results after that still compare with whole games only.
+	await second.goto("/#/home");
+	await short(second).tap();
+	await answer(second, 3, 3000);
+	await second.clock.runFor(1000);
+	await second.close();
+	const third = await reopen();
+	await expect(home(third)).toContainText("Your score to beat: 6");
+	await expect(home(third)).toContainText("Your coach: 9 of 120 answers");
+	await short(third).tap();
+	await answer(third, 7, 3000);
+	await third.clock.fastForward(13_000);
+	await expect(results(third)).toContainText("Your best so far. It was 6.");
+	await page.context().close();
+});
+
 test("someone who is stuck is offered smaller numbers", async ({ browser }, info) => {
 	const page = await newcomer(browser, info.project.use);
 	await short(page).tap();

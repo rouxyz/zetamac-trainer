@@ -6,7 +6,7 @@
 
 To test two copies of the repository at once, give each its own ports: `APP_PORT=4183 ACCOUNTS_PORT=8809 npm run check`. A run with its own ports never reuses a server that is already running.
 
-**Unit tests: `tests/`, Vitest, 136 tests.**
+**Unit tests: `tests/`, Vitest, 226 tests.**
 
 | File | Covers |
 |---|---|
@@ -36,6 +36,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | `install.test.ts` | The **Home Screen guide** picks the right steps for 17 kinds of browser. |
 | `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes, games from a newer version of the app, very long games, a first upload over the day's limit, a game imported at every single moment of a sync, and hundreds of random steps. |
 | `account.test.ts` | **A whole device** (`tests/device.ts`: the app's own storage, settings, account and sharing code against the real server code) when things go wrong half way: the app closed at a bad moment, lost answers, two tabs, offline, clocks that disagree, updating from version 1.7.2. |
+| `parts.test.ts` | **A second window during a game,** with an account: the part it recovers makes way for the whole game on every device, whenever a sync happens, and leaves nothing behind. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves, also after the browser has closed the database; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected, and so are plans or game settings the app could not open; skill tags are recomputed. |
 
@@ -57,7 +58,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - being asked about sharing: only after the second game, never over a game or its results, not on the same visit as the Home Screen guide, final once answered, and nothing sent before that;
 - counting players: exactly what is sent, a new number each day, leaving and coming back as the same visitor, and "Leave me out" stopping it;
 - the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app;
-- the first visit (`first-visit.spec.ts`): one tap to a 30-second game with nothing in the way, the first results, the next day, being offered smaller numbers, a short screen inside another app, and a browser that blocks storage.
+- the first visit (`first-visit.spec.ts`): one tap to a 30-second game with nothing in the way, the first results, the next day, being offered smaller numbers, a first game that was cut short or opened in a second window, a short screen inside another app, and a browser that blocks storage.
 
 `e2e/ios.spec.ts` brings about what tends to go wrong on an iPhone, and runs in both browsers too:
 - **updates:** a new version is offered and loads with one tap, also when a second one arrives first; never on a first visit, never over a game;
