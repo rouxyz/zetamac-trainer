@@ -71,7 +71,7 @@ After the first visit, everything is stored on the device and works with no conn
 | **First visit** | Must be online. |
 | **Updates** | Downloaded the next time the app is opened online. You apply them with one tap, never mid-game. |
 | **No background sync** | iOS does not support background sync for web apps. With an account, syncing happens while the app is open. |
-| **Storage clean-up** | iOS can clear a website's storage under storage pressure. The app requests persistent storage, and Home Screen apps are exempt from Safari's 7-day rule. **Export a backup now and then** anyway. |
+| **Storage clean-up** | iOS can clear a website's storage when the phone is short of space, and Safari deletes the data of a site not used for 7 days of browsing. The app requests persistent storage, and Home Screen apps are exempt from the 7-day rule. **Export a backup now and then** anyway. |
 | **Reinstalling** | Removing the app from the Home Screen deletes its data. |
 
 ## Backup and restore
@@ -93,8 +93,8 @@ npm run server       # account server on this computer, http://localhost:8799 (d
 npm run typecheck
 npm run build        # → dist/
 npm run preview      # serve dist/ at http://localhost:4173 (service worker active)
-npx playwright install chromium   # once, for end-to-end tests
-npm run test:e2e     # builds, serves, runs Playwright (iPhone 15 Pro emulation)
+npx playwright install chromium webkit   # once, for end-to-end tests
+npm run test:e2e     # builds, serves, runs Playwright (iPhone 15 Pro emulation, both browsers)
 npm run check        # everything above
 ```
 

@@ -24,9 +24,9 @@ describe("a game that was interrupted", () => {
 		const g = played(1, 10);
 		await a.kvSet("draft", { session: { ...g.session, score: 3 }, records: g.questions.slice(0, 3) }); // paused once
 		await a.saveSession(g.session, g.questions); // played on to the end
-		expect(await a.recoverDraft(() => a.kvGet("draft"))).toBe(false);
+		expect(await a.recoverDrafts()).toBe(false);
 		expect((await a.allSessions())[0]).toMatchObject({ score: g.session.score, interrupted: false });
-		expect(await a.kvGet("draft")).toBe(null);
+		expect(await a.kvGet("draft")).toBeUndefined();
 	});
 });
 

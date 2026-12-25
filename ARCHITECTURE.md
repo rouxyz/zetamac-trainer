@@ -45,6 +45,7 @@ src/
     sw-client.ts         service-worker registration and update prompt
     views/               home, progress, account, play setup, train, stats (lazy chunk), history, settings
   main.ts                boot, tab bar, hash router
+  old-safari.ts          the two functions Safari 15.0 lacks; imported before everything else
 server/                  account server: accounts.ts (logic), captcha.ts, worker.ts (Cloudflare entry), dev.ts (local)
 sw.template.js           service worker; vite.config.ts injects the precache list + version
 tests/                   Vitest: core, engine (with a simulated player), data (fake-indexeddb)
@@ -55,13 +56,13 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 
 | Store | Key | Indexes | Contents |
 |---|---|---|---|
-| `sessions` | `id` (UUID) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted and fatigue flags, settings or plan. |
+| `sessions` | `id` (UUID; with `-<answers>` for part of a game) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted and fatigue flags, settings or plan. |
 | `questions` | `"<sessionId>:<idx>"` | `sessionId`, `shownAt` | One `QuestionRecord` per attempted question (see `ADAPTIVE_ENGINE.md` §1). |
-| `kv` | string | – | `settings`, `draft` (answers of a game in progress, written when the app is backgrounded), and with an account `account`, `owner`, `settingsAt` and `deletions`, plus `restored` after an import. Only `settings` goes into a backup file. |
+| `kv` | string | – | `settings`, `draft:<game id>` (answers of a game in progress), and with an account `account`, `owner`, `settingsAt` and `deletions`, plus `restored` after an import. Only `settings` goes into a backup file. |
 
 **Storage rules:**
 - **Integrity.** A finished game is written in **one transaction** (session plus all its questions), with stable ids. A retry, or importing the same backup twice, can never create duplicates.
-- **Lost connection.** Browsers can close the database under a running page (iOS in the background, any browser when storage is cleared). `openDb()` then opens a new connection, so the next save works.
+- **Lost connection.** Browsers can close the database under a running page: iOS stops the process behind IndexedDB when it wants the memory, and any browser may when storage is cleared. The connection's `close` event makes the next read or write open a new one, so the next save works.
 - **Derived data.** Skill ratings, trends, review schedules, forecasts, weekly goals and the problem book are **not stored**. They are recomputed from the history (deterministic replay), so they cannot drift from it.
 - **Schema changes.** Bump `DB_VERSION`, add an `onupgradeneeded` step, and bump `BACKUP_VERSION` if the export shape changes. Import rejects backups from newer versions.
 
@@ -77,7 +78,9 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
   - the current question is marked unreliable;
   - the answers so far are written as a `draft`.
 
-  If iOS kills the page, the next launch saves the draft as an interrupted session, so completed answers are never lost.
+  If iOS kills the page, the next launch saves the draft as an interrupted session.
+- **Left, closed or killed mid-game.** A page that is going away cannot be relied on to save: WebKit drops database writes started at that moment, whether the player went back to another site, reloaded, or closed the tab. So the draft is also written during the game, soon after each answer: within 0.1 s for the first few, 1 s at 50 answers, 2 s at 100, and never more than 5 s. Answers given in that last moment can be lost; Chromium saves those too when the page is left. Going back *within* the app during a game changes the address but keeps the game.
+- **Two windows.** Each running game has a draft of its own. A window that opens cannot tell whether a draft's game is still on in another tab, so it recovers it either way: that tab may be killed later. The recovered part gets an id of its own (`<game id>-<answers>`), and is deleted in the transaction that saves the whole game. A saved game therefore never changes under its id, which syncing relies on.
 - **Saving.** When a game ends, it is saved with up to 3 retries. The results screen appears immediately and reports whether the save succeeded.
 
 ## iOS input design
@@ -88,7 +91,7 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - **No return key needed.** The number pad has none, and answers auto-submit when correct.
 - **No minus key.** The ± button (shown only when negative answers are possible) toggles the sign. It calls `preventDefault()` on `pointerdown`, so the field keeps focus and the keyboard stays open.
 - **Keeping focus.** Any tap on the game screen re-focuses the field inside that tap. `touchmove` is cancelled, and the body is `position: fixed` during play.
-- **Keyboard layout.** The game layer's height and top follow `visualViewport`, so the problem stays centred in the area above the keyboard.
+- **Keyboard layout.** The game layer's height and top follow `visualViewport`, so the problem stays centred in the area above the keyboard. iOS ignores the manifest's portrait setting, so there is a flatter layout for a phone on its side.
 - **No zoom.** The input font is at least 16 px.
 
 ## Accounts and syncing
@@ -149,7 +152,7 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - **Same-origin GETs** are served cache-first, with a network fallback that also updates the cache.
 - **Lookups** use `ignoreVary`. Hosts often send `Vary: Origin`, and module-script requests carry an `Origin` header, so without it offline loads fail. An e2e test caught this.
 
-**Updates.** A new worker installs and **waits**. The page shows "Update ready — tap to reload", and only that tap posts `SKIP_WAITING`. The page reloads only after the user accepts, never on first install, and the button does nothing during a game. Standalone apps check for updates when brought back to the foreground.
+**Updates.** A new worker installs and **waits**. The page shows "Update ready — tap to reload", and only that tap posts `SKIP_WAITING`. The page reloads only after the user accepts, never on first install, and the button is hidden during a game. Standalone apps check for updates when brought back to the foreground.
 
 ## Performance notes
 

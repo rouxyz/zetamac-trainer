@@ -51,7 +51,7 @@ export async function device(c: Cloud, disk = new IDBFactory()) {
 	const { data, importBackup, invalidate, store, storedSettings, loadSettings, saveSettings } = await import("../src/ui/store");
 	const account = await import("../src/account/account");
 	const share = await import("../src/account/share");
-	const { recoverDraft } = await import("../src/ui/play");
+	const { recoverDrafts } = await import("../src/ui/play");
 	await loadSettings();
 	await account.startAccount();
 	const signUp = async (name: string, password: string, replace = false) => {
@@ -59,5 +59,5 @@ export async function device(c: Cloud, disk = new IDBFactory()) {
 		await account.signUp(name, password, { token: ((await r.json()) as { token: string }).token, answer: "MUKAPE" }, replace);
 	};
 	const games = async () => (await db.sessionIds()).sort();
-	return { ...db, ...account, ...share, signUp, games, disk, data, importBackup, invalidate, store, storedSettings, loadSettings, saveSettings, recoverDraft };
+	return { ...db, ...account, ...share, signUp, games, disk, data, importBackup, invalidate, store, storedSettings, loadSettings, saveSettings, recoverDrafts };
 }

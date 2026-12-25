@@ -2,32 +2,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { type Browser, devices, expect, type Page, test } from "@playwright/test";
 import { makeBackup } from "../src/data/backup";
 import { baseline, simulate } from "../tests/sim";
+import { answer, solve } from "./game";
 import { ACCOUNTS, APP } from "./ports";
-
-function solve(text: string): number {
-	const [a, op, b] = text.trim().split(" ");
-	const x = Number(a);
-	const y = Number(b);
-	switch (op) {
-		case "+":
-			return x + y;
-		case "-":
-			return x - y;
-		case "×":
-			return x * y;
-		case "÷":
-			return x / y;
-	}
-	throw new Error(`cannot parse ${text}`);
-}
-
-async function answer(page: Page, n: number): Promise<void> {
-	for (let i = 0; i < n; i++) {
-		const text = (await page.locator(".g-problem").textContent())!;
-		await page.locator(".g-input").pressSequentially(String(solve(text)));
-		await expect(page.locator(".g-score")).toHaveText(`Score: ${i + 1}`);
-	}
-}
+import { openOwn, serveApp } from "./serve";
 
 test.beforeEach(async ({ page }) => {
 	await page.goto("/");
@@ -156,19 +133,22 @@ test("negative-answer mode shows a sign key that toggles minus", async ({ page }
 });
 
 test("works offline after the first visit", async ({ page, context }) => {
-	await page.evaluate(() => navigator.serviceWorker.ready);
-	await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-	await context.setOffline(true);
+	const server = await serveApp();
+	await openOwn(page, server);
+	// The server really goes away. setOffline is on for the game only, so that the browser says it is offline:
+	// in Playwright's WebKit it blocks pages and modules even when the service worker has them.
+	await server.stop();
 	await page.reload();
 	await expect(page.locator("#tabs")).toContainText("Stats");
+	await context.setOffline(true);
 	await page.getByRole("button", { name: "Start" }).first().click();
 	await answer(page, 3);
 	await page.getByRole("button", { name: "End game" }).click();
 	await expect(page.locator("#overlay")).toContainText("Saved");
 	await page.getByRole("button", { name: "Done" }).click();
-	await page.goto("/#/stats");
-	await expect(page.locator("#app")).toContainText("Games played");
 	await context.setOffline(false);
+	await page.goto(`${server.url}#/stats`);
+	await expect(page.locator("#app")).toContainText("Games played");
 });
 
 test("adaptive engine: calibration first, then explained sessions", async ({ page }) => {
@@ -378,6 +358,62 @@ test.describe("accounts", () => {
 		await other.reload();
 		await other.goto(`${APP}/#/account`);
 		await expect(other.locator("#app h1")).toHaveText(name);
+		await other.context().close();
+	});
+
+	test("a game played on after a second window opened is whole on every device, and there once", async ({ page, context, browser }) => {
+		const name = uniqueName();
+		await page.goto("/#/account");
+		await fillSignUp(page, name);
+		await expect(page.locator("#app")).toContainText("Up to date");
+		const turn = (state: string) =>
+			page.evaluate((s) => {
+				Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+				document.dispatchEvent(new Event("visibilitychange"));
+			}, state);
+		const scores = async (p: Page) => {
+			await p.goto(`${APP}/#/history`);
+			await p.reload();
+			await expect(games(p).first()).toBeVisible();
+			return games(p).evaluateAll((links) => links.map((a) => Number(a.lastElementChild!.textContent)).sort());
+		};
+
+		// The second window recovers what there is so far. It syncs that before the first one goes on, or only after it has finished.
+		for (const [first, more, late] of [[3, 2, false], [2, 5, true]] as const) {
+			await page.goto("/#/home");
+			await page.getByRole("button", { name: "Start" }).first().click();
+			await answer(page, first);
+			await turn("hidden");
+			const second = await context.newPage();
+			await second.addInitScript((late) => {
+				const { fetch } = window;
+				(window as any).held = late;
+				window.fetch = (url, init) => ((window as any).held && String(url).endsWith("/sync") ? Promise.reject(new TypeError("held back")) : fetch(url, init));
+			}, late);
+			await second.goto("/");
+			await expect(second.locator("#toast")).toContainText("Recovered answers");
+			if (!late) await synced(second);
+			await turn("visible");
+			await page.locator(".g-paused").click();
+			await answer(page, more, first);
+			await page.getByRole("button", { name: "End game" }).click();
+			await expect(page.locator("#overlay")).toContainText("Saved");
+			await page.getByRole("button", { name: "Done" }).click();
+			await second.evaluate(() => void ((window as any).held = false));
+			await synced(second);
+			await second.close();
+			await synced(page);
+		}
+		expect(await scores(page)).toEqual([5, 7]);
+		const other = await (await browser.newContext()).newPage();
+		await other.goto(APP);
+		await other.goto(`${APP}/#/account/login`);
+		await other.getByLabel("Username").fill(name);
+		await other.getByLabel("Password", { exact: true }).fill(PASSWORD);
+		await other.locator("form").getByRole("button", { name: "Log in" }).click();
+		await expect(other.locator("#app h1")).toHaveText(name);
+		await expect(other.locator("#app")).toContainText("Up to date");
+		expect(await scores(other)).toEqual([5, 7]);
 		await other.context().close();
 	});
 

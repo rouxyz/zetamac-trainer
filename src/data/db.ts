@@ -61,10 +61,19 @@ export function openDb(): Promise<IDBDatabase> {
 	return dbPromise;
 }
 
-/** Save a finished session and all its questions in one transaction (all or nothing). */
+/**
+ * Save a finished session and all its questions in one transaction (all or nothing). Parts of the
+ * same game that were recovered earlier, "<id>-<answers>", make way for it (recoverDrafts in src/ui/play.ts).
+ */
 export async function saveSession(session: SessionRecord, questions: readonly QuestionRecord[]): Promise<void> {
 	const db = await openDb();
-	const tx = db.transaction(["sessions", "questions"], "readwrite");
+	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
+	const parts = tx.objectStore("sessions").getAllKeys(IDBKeyRange.bound(`${session.id}-`, `${session.id}-\uffff`));
+	parts.onsuccess = () => {
+		if (parts.result.length === 0) return;
+		noteDeletions(tx, parts.result as string[]);
+		for (const id of parts.result) remove(tx, id as string);
+	};
 	tx.objectStore("sessions").put(session);
 	const qs = tx.objectStore("questions");
 	for (const q of questions) qs.put(q);
@@ -188,6 +197,11 @@ export async function deleteSession(id: string): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
 	noteDeletions(tx, [id]);
+	remove(tx, id);
+	await done(tx);
+}
+
+function remove(tx: IDBTransaction, id: string): void {
 	tx.objectStore("sessions").delete(id);
 	// Delete inside the request callback (not after an await) so the transaction
 	// is guaranteed to still be active in every engine.
@@ -195,7 +209,6 @@ export async function deleteSession(id: string): Promise<void> {
 	keysReq.onsuccess = () => {
 		for (const k of keysReq.result) tx.objectStore("questions").delete(k);
 	};
-	await done(tx);
 }
 
 /** Games from the account, except those deleted here in the meantime. Returns the ones stored. */
@@ -300,6 +313,7 @@ export async function kvSet(key: string, value: unknown): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction("kv", "readwrite");
 	tx.objectStore("kv").put(value, key);
+	tx.commit(); // at once: a page that is closing may not get another turn to do it
 	await done(tx);
 }
 

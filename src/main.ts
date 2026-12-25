@@ -1,10 +1,10 @@
 // Entry point: settings, storage, tabs, hash router, service worker.
 
+import "./old-safari";
 import "./ui/style.css";
-import { kvGet } from "./data/db";
 import { h, mount, toast } from "./ui/dom";
 import { offerInstall } from "./ui/install";
-import { isPlaying, recoverDraft, setFinishHandler } from "./ui/play";
+import { isPlaying, recoverDrafts, setFinishHandler } from "./ui/play";
 import { showResults } from "./ui/results";
 import { startAccount } from "./account/account";
 import { startCounting } from "./account/count";
@@ -50,8 +50,11 @@ function renderTabs(active: string): void {
 }
 
 let routeSeq = 0;
+/** The day the page was last drawn on. */
+let drawnOn = "";
 async function route(): Promise<void> {
 	if (isPlaying()) return;
+	drawnOn = new Date().toDateString();
 	const seq = ++routeSeq;
 	const [, name, sub] = location.hash.replace(/^#/, "").split("/");
 	const view = name || "home";
@@ -96,7 +99,7 @@ async function route(): Promise<void> {
 		if (seq === routeSeq && !(view === "home" && offerInstall(games))) offerSharing(games);
 	} catch (e) {
 		console.error(e);
-		mount(root, h("h1", null, "Something went wrong"), h("p", { class: "muted" }, String((e as Error)?.message ?? e)), h("p", null, "Your saved data is untouched. Try reloading."));
+		mount(root, h("h1", null, "Something went wrong"), h("p", { class: "muted" }, String((e as Error)?.message ?? e)), h("p", null, "Your saved data is untouched. Try reloading."), view === "play" ? null : h("a", { class: "btn", href: "#/play" }, "Play anyway"));
 	}
 }
 
@@ -111,7 +114,7 @@ async function boot(): Promise<void> {
 	setFinishHandler((f) => showResults(f, () => void route()));
 	window.addEventListener("hashchange", () => void route());
 	try {
-		if (await recoverDraft(() => kvGet("draft"))) toast("Recovered answers from an unfinished game");
+		if (await recoverDrafts()) toast("Recovered answers from an unfinished game");
 	} catch (e) {
 		console.error("draft recovery failed", e);
 	}
@@ -120,13 +123,20 @@ async function boot(): Promise<void> {
 	void navigator.storage?.persist?.().catch(() => {});
 	registerSw();
 	startCounting();
-	// Games fetched from the account appear at once, unless that would interrupt something.
-	watchSync(() => {
-		const view = location.hash.replace(/^#\/?/, "").split("/")[0] || "home";
-		const reading = ["home", "progress", "stats", "history", "train"].includes(view);
-		if (reading && !isPlaying() && document.getElementById("overlay")!.hidden) void route();
-		else void data();
+	// Games fetched from the account appear at once.
+	watchSync(refresh);
+	// A Home Screen app can stay open for days, and pages say things about "today".
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "visible" && drawnOn !== new Date().toDateString()) refresh();
 	});
+}
+
+/** Draw the page again with what is new, unless that would interrupt something. */
+function refresh(): void {
+	const view = location.hash.replace(/^#\/?/, "").split("/")[0] || "home";
+	const reading = ["home", "progress", "stats", "history", "train"].includes(view);
+	if (reading && !isPlaying() && document.getElementById("overlay")!.hidden) void route();
+	else void data();
 }
 
 void boot();
