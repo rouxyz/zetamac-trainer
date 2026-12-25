@@ -3,7 +3,7 @@
 // Merging games between devices is tested in sync.test.ts.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cloud, device } from "./device";
+import { cloud, device, lost } from "./device";
 import { baseline, simulate } from "./sim";
 
 afterEach(() => {
@@ -71,5 +71,127 @@ describe("logging in", () => {
 		await b.logOut(true);
 		await b.logIn("ada", "another password");
 		expect(await b.games()).toHaveLength(3);
+	});
+});
+
+describe("changing accounts while something else is going on", () => {
+	/** Hold the answer to the next sync back until `release` is called. */
+	function slowSync(c: ReturnType<typeof cloud>) {
+		let release!: () => void;
+		const held = new Promise<void>((r) => (release = r));
+		let first = true;
+		const reached = new Promise<void>((there) => {
+			c.net.after = async (path) => {
+				if (path !== "/sync" || !first) return;
+				first = false;
+				there();
+				await held;
+			};
+		});
+		return { reached, release };
+	}
+	/** Ada is logged in on `d`; another device of hers has just sent a game that `d` has not fetched. */
+	async function adaHasNews(c: ReturnType<typeof cloud>) {
+		const other = await device(c);
+		await other.signUp("ada", PASSWORD);
+		const d = await device(c);
+		await d.logIn("ada", PASSWORD);
+		await save(other, 1);
+		await other.syncNow();
+		return d;
+	}
+
+	it("logging in as someone else during a slow sync fetches their games and none of the last person's", async () => {
+		const c = cloud();
+		const bobs = await device(c);
+		const his = await save(bobs, 9);
+		await bobs.signUp("bob", PASSWORD);
+		const d = await adaHasNews(c);
+		const { reached, release } = slowSync(c);
+		void d.syncNow();
+		await reached;
+		await d.logOut(false);
+		const login = d.logIn("bob", PASSWORD, true);
+		await vi.waitFor(async () => expect(await d.kvGet("owner")).toBe("bob"));
+		release();
+		await login;
+		expect(await d.games()).toEqual(his);
+		expect(d.status()).toMatchObject({ username: "bob", error: null });
+	});
+
+	it("resetting the app during a slow sync leaves nothing behind", async () => {
+		const c = cloud();
+		const d = await adaHasNews(c);
+		const { reached, release } = slowSync(c);
+		const syncing = d.syncNow();
+		await reached;
+		await d.forgetAccount();
+		await d.clearAll();
+		release();
+		await syncing;
+		expect([await d.games(), await d.kvAll()]).toEqual([[], {}]);
+	});
+
+	it("games that arrived before the connection dropped are shown", async () => {
+		const c = cloud();
+		const d = await adaHasNews(c);
+		await save(d, 2);
+		expect((await d.data()).sessions).toHaveLength(1);
+		let n = 0;
+		c.net.before = async (path) => {
+			if (path === "/sync" && ++n === 2) await lost(); // fetching worked, sending does not
+		};
+		const told: boolean[] = [];
+		d.onSync((received) => told.push(received));
+		await d.syncNow();
+		expect(d.status()!.error).toMatchObject({ code: "offline" });
+		expect(told).toEqual([true]);
+		expect((await d.data()).sessions).toHaveLength(2);
+	});
+
+	it("a second tab does not bring back an account that the first one logged out of", async () => {
+		const c = cloud();
+		const tab1 = await device(c);
+		await save(tab1, 1);
+		await tab1.signUp("ada", PASSWORD);
+		const tab2 = await device(c, tab1.disk);
+		await tab1.logOut(true);
+		await tab2.syncNow(); // what happens on looking at the second tab
+		expect(tab2.status()).toBe(null);
+		expect([await tab2.games(), await tab2.kvGet("account")]).toEqual([[], undefined]);
+	});
+
+	it("a second tab carries on after a new password in the first, without undoing it", async () => {
+		const c = cloud();
+		const tab1 = await device(c);
+		await tab1.signUp("ada", PASSWORD);
+		const tab2 = await device(c, tab1.disk);
+		await tab1.changePassword(PASSWORD, "eleven blue lamps");
+		await tab2.syncNow();
+		expect(tab2.status()).toMatchObject({ loggedOut: false, error: null });
+		const later = await device(c, tab1.disk);
+		await later.changePassword("eleven blue lamps", "seven green kettles");
+	});
+
+	it("closing the app while someone else logs in never deletes the first person's games from their account", async () => {
+		const c = cloud();
+		const bobs = await device(c);
+		await bobs.signUp("bob", PASSWORD);
+		const d = await device(c);
+		const hers = await save(d, 1);
+		await d.signUp("ada", PASSWORD);
+		Object.assign(d.store.settings, { shareStats: true, shareId: "ab".repeat(16) });
+		await d.saveSettings();
+		await d.syncNow();
+		await c.env.DB.prepare("DELETE FROM tokens").run(); // a new password on another device
+		await d.syncNow();
+		expect(d.status()!.loggedOut).toBe(true);
+		// Bob logs in there and has the app closed right after her games were removed from the device.
+		vi.stubGlobal("document", {});
+		await expect(d.logIn("bob", PASSWORD, true)).rejects.toThrow(TypeError);
+		expect(await d.games()).toEqual([]);
+		const reopened = await device(c, d.disk);
+		await reopened.logIn("ada", PASSWORD);
+		expect(await reopened.games()).toEqual(hers);
 	});
 });

@@ -40,7 +40,7 @@ export async function device(c: Cloud, disk = new IDBFactory()) {
 	vi.stubGlobal("window", { addEventListener() {}, setTimeout, clearTimeout });
 	const db = await import("../src/data/db");
 	await db.openDb(); // the connection is kept, so another device can take over `indexedDB` now
-	const { store, loadSettings, saveSettings } = await import("../src/ui/store");
+	const { data, store, loadSettings, saveSettings } = await import("../src/ui/store");
 	const account = await import("../src/account/account");
 	const share = await import("../src/account/share");
 	const { recoverDraft } = await import("../src/ui/play");
@@ -51,5 +51,5 @@ export async function device(c: Cloud, disk = new IDBFactory()) {
 		await account.signUp(name, password, { token: ((await r.json()) as { token: string }).token, answer: "MUKAPE" });
 	};
 	const games = async () => (await db.sessionIds()).sort();
-	return { ...db, ...account, ...share, signUp, games, disk, store, loadSettings, saveSettings, recoverDraft };
+	return { ...db, ...account, ...share, signUp, games, disk, data, store, loadSettings, saveSettings, recoverDraft };
 }

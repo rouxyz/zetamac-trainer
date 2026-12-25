@@ -42,7 +42,26 @@ export function onSync(fn: (received: boolean) => void): void {
 	listener = fn;
 }
 
-const local = (a: Account): Local => ({
+/**
+ * The account as it is on the device now. Another tab may have logged in or out or changed
+ * the password since this one last looked, and what is stored is what counts.
+ */
+async function latest(): Promise<Account | null> {
+	const before = account;
+	const stored = before && ((await kvGet<Account>("account")) ?? null);
+	if (account === before) account = stored; // else this tab changed it meanwhile
+	return account;
+}
+
+/** Stops a sync that is still running after its account has left the device. */
+async function stillOn(token: string): Promise<Account> {
+	const a = await latest();
+	if (a?.token !== token) throw new Error("the account changed during a sync");
+	return a;
+}
+
+/** `changed` is called when games or settings from elsewhere have been stored. */
+const local = (token: string, changed: () => void): Local => ({
 	ids: sessionIds,
 	async load(ids) {
 		if (ids.length === 0) return [];
@@ -52,21 +71,31 @@ const local = (a: Account): Local => ({
 		for (const q of questions) by.get(q.sessionId)?.push(q);
 		return sessions.filter((s) => want.has(s.id)).map((session) => ({ session, questions: by.get(session.id)! }));
 	},
-	add: (games) => bulkPut(games.map((g) => g.session), games.flatMap((g) => g.questions), null, false),
-	remove: dropSessions,
+	async add(games) {
+		await stillOn(token);
+		await bulkPut(games.map((g) => g.session), games.flatMap((g) => g.questions), null, false);
+		changed();
+	},
+	async remove(ids) {
+		await stillOn(token);
+		await dropSessions(ids);
+		changed();
+	},
 	settings: async () => ({ at: (await kvGet<number>("settingsAt")) ?? 0, values: sharedSettings() }),
 	async applySettings(s) {
 		const v = s.values as { game?: GameSettings };
 		if (v.game && validateSettings(v.game) !== null) return;
+		await stillOn(token);
 		const sharedAs = store.settings.shareId;
 		await adoptSettings(s.values, s.at);
+		changed();
 		// Sharing was changed on another device: nothing may stay behind under this one's old id.
 		if (sharedAs && sharedAs !== store.settings.shareId) await withdrawLater(sharedAs);
 	},
 	deletions,
 	deletionsDone,
 	async saveState(s) {
-		if (account !== a) return; // logged out meanwhile
+		const a = await stillOn(token);
 		a.sync = s;
 		await kvSet("account", a);
 	},
@@ -80,28 +109,37 @@ export function syncNow(): Promise<void> {
 		again = true;
 		return busy;
 	}
-	const a = account;
-	if (!a?.token) return Promise.resolve();
-	const token = a.token;
+	if (!account?.token) return Promise.resolve();
 	busy = (async () => {
 		let received = false;
 		try {
 			do {
 				again = false;
-				const r = await sync(a.sync, a.key, token, local(a), call);
-				received ||= r.received;
-			} while (again && account === a);
-			lastError = null;
-			if (account === a) {
-				a.lastSync = Date.now();
-				await kvSet("account", a);
-			}
-		} catch (e) {
-			lastError = e;
-			if (e instanceof ApiError && e.code === "logged_out" && account === a) {
-				a.token = null;
-				await kvSet("account", a);
-			} else if (!(e instanceof ApiError)) console.error("sync failed", e);
+				lastError = null;
+				const a = await latest();
+				const token = a?.token;
+				if (!token) continue; // logged out in another tab
+				try {
+					await sync(a.sync, a.key, token, local(token, () => (received = true)), call);
+					const now = await stillOn(token);
+					now.lastSync = Date.now();
+					await kvSet("account", now);
+				} catch (e) {
+					lastError = e;
+					const now = await latest();
+					if (now?.token !== token) {
+						// Whatever went wrong has nothing to do with whoever is logged in now.
+						lastError = null;
+						again ||= !!now?.token;
+						continue;
+					}
+					if (e instanceof ApiError && e.code === "logged_out") {
+						now.token = null;
+						await kvSet("account", now);
+					} else if (!(e instanceof ApiError)) console.error("sync failed", e);
+					break;
+				}
+			} while (again);
 		} finally {
 			busy = null;
 			if (received) invalidate(true);
@@ -153,10 +191,10 @@ async function forgetSharing(): Promise<void> {
 }
 
 async function begin(a: Account): Promise<void> {
+	await kvSet("owner", a.username);
+	await kvSet("account", a);
 	account = a;
 	lastError = null;
-	await kvSet("account", a);
-	await kvSet("owner", a.username);
 	await syncNow();
 }
 
@@ -192,6 +230,9 @@ export async function logIn(username: string, password: string, replace = false)
 	// deleted and made again under this name, its key is new, and nothing on the server is what it was.
 	const before = account?.username === r.username && (await sameKey(account.key, key)) ? account : null;
 	if (replace) {
+		// First, or clearing would count as deleting the games from the account that was here.
+		account = null;
+		await kvDelete("account");
 		await clearHistory();
 		await forgetSharing();
 	}
@@ -228,15 +269,15 @@ export async function logOut(clear: boolean): Promise<void> {
 }
 
 export async function changePassword(current: string, next: string): Promise<void> {
-	const a = account;
+	const a = await latest();
 	if (!a?.token) throw new ApiError("logged_out");
 	const [was, now] = await Promise.all([deriveKeys(a.username, current), deriveKeys(a.username, next)]);
 	const wrapped = await rewrapDataKey(was.wrap, now.wrap, a.wrapped).catch(() => {
 		throw new ApiError("wrong_password");
 	});
 	await call("/password", { auth: was.auth, newAuth: now.auth, newKey: wrapped }, a.token);
-	a.wrapped = wrapped;
-	await kvSet("account", a);
+	const kept = await latest();
+	if (kept?.token === a.token) await kvSet("account", Object.assign(kept, { wrapped }));
 }
 
 /** Deletes the account and its online copy. Games on this device stay. */
