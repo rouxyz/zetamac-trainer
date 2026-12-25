@@ -31,8 +31,8 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | | **Counting players:** once a day each even if an answer is lost, daily, weekly and monthly numbers that match the truth over 75 simulated days, no trace of a device after two days even if nobody opens the app, and limits. |
 | `share.test.ts` | **Sharing:** averages and whole games contain only the documented fields, every kind of game the app can make is accepted by the server unchanged, and a backup file cannot switch sharing on. |
 | `install.test.ts` | The **Home Screen guide** picks the right steps for 17 kinds of browser. |
-| `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes, games from a newer version of the app, very long games, a first upload over the day's limit, and hundreds of random steps. |
-| `account.test.ts` | **A whole device** (`tests/device.ts`: the app's own storage, settings, account and sharing code against the real server code) when things go wrong half way: the app closed at a bad moment, lost answers, two tabs, offline, clocks that disagree. |
+| `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes, games from a newer version of the app, very long games, a first upload over the day's limit, a game imported at every single moment of a sync, and hundreds of random steps. |
+| `account.test.ts` | **A whole device** (`tests/device.ts`: the app's own storage, settings, account and sharing code against the real server code) when things go wrong half way: the app closed at a bad moment, lost answers, two tabs, offline, clocks that disagree, updating from version 1.7.2. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves, also after the browser has closed the database; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected, and so are plans or game settings the app could not open; skill tags are recomputed. |
 

@@ -4,7 +4,7 @@
 
 import { NORMAL } from "../core/generate";
 import type { GameSettings, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
-import { allQuestions, allSessions, bulkPut, kvGet, kvSet } from "../data/db";
+import { allQuestions, allSessions, bulkPut, kvGet, kvRead, kvUpdate } from "../data/db";
 import { buildCoach, type Coach, recommend } from "../engine/coach";
 import { buildProfile, detectFatigue, type Profile } from "../engine/profile";
 
@@ -70,30 +70,43 @@ export const store = {
 	plan: null as SessionPlan | null,
 };
 
+/** Stored settings made whole. Those from older versions that no longer exist are dropped. */
+function complete(s: Partial<AppSettings> | undefined): AppSettings {
+	const known = Object.fromEntries(Object.entries(s ?? {}).filter(([k]) => k in DEFAULT_SETTINGS));
+	return { ...structuredClone(DEFAULT_SETTINGS), ...known, game: { ...NORMAL, ...(s?.game ?? {}) } };
+}
+
+/** The settings as this tab last read or wrote them. Whatever differs from that was changed here. */
+let saved = structuredClone(DEFAULT_SETTINGS);
+
 export async function loadSettings(): Promise<void> {
 	try {
 		const s = await kvGet<Partial<AppSettings>>("settings");
-		// Settings from older versions that no longer exist are dropped.
-		const known = Object.fromEntries(Object.entries(s ?? {}).filter(([k]) => k in DEFAULT_SETTINGS));
-		if (s) store.settings = { ...structuredClone(DEFAULT_SETTINGS), ...known, game: { ...NORMAL, ...(s.game ?? {}) } };
+		if (s) store.settings = complete(s);
 	} catch (e) {
 		console.error("settings load failed", e);
 	}
-	lastShared = JSON.stringify(sharedSettings());
+	saved = structuredClone(store.settings);
 	applyTheme();
 }
 
-/** `changed`: they differ from the account's even if nothing changed since they were loaded. */
+/**
+ * Stores what was changed here, on top of what may have been changed in another tab.
+ * `changed`: they differ from the account's even if nothing changed since they were loaded.
+ */
 export async function saveSettings(changed = false): Promise<void> {
 	applyTheme();
-	await kvSet("settings", store.settings);
-	const now = JSON.stringify(sharedSettings());
-	if (now === lastShared && !changed) return;
-	lastShared = now;
-	// The newest settings win, so this has to be later than what it replaces, even if that came from a
-	// device whose clock is ahead of this one's.
-	await kvSet("settingsAt", Math.max(Date.now(), ((await kvGet<number>("settingsAt")) ?? 0) + 1));
-	localChange();
+	const now = structuredClone(store.settings);
+	const mine = Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k as keyof AppSettings])));
+	const shared = changed || Object.keys(mine).some((k) => k !== "theme");
+	await kvUpdate(["settings", "settingsAt"], ([old, at]) => ({
+		settings: { ...complete(old as Partial<AppSettings> | undefined), ...mine },
+		// The newest settings win, so this has to be later than what it replaces, even if that came from a
+		// device whose clock is ahead of this one's.
+		...(shared ? { settingsAt: Math.max(Date.now(), ((at as number | undefined) ?? 0) + 1) } : {}),
+	}));
+	saved = now;
+	if (shared) localChange();
 }
 
 /** Add the games in a backup file (src/data/backup.ts), or replace everything with what is in it. */
@@ -108,23 +121,23 @@ export async function importBackup(file: { sessions: SessionRecord[]; questions:
 	await saveSettings(true);
 }
 
-/** Settings that follow an account. The theme stays with the device. */
-export function sharedSettings(): Record<string, unknown> {
-	const { theme: _, ...shared } = store.settings;
-	return shared;
+/**
+ * Settings that follow an account, and since when they are as they are. Read from storage and
+ * together, since this tab's own copy can be older. The theme stays with the device.
+ */
+export async function storedSettings(): Promise<{ at: number; values: Record<string, unknown> }> {
+	const [settings, at] = await kvRead("settings", "settingsAt");
+	const { theme: _, ...values } = complete(settings as Partial<AppSettings> | undefined);
+	return { at: (at as number | undefined) ?? 0, values };
 }
-let lastShared = "";
 
 /** Take settings from another device: known names of the right type only. */
 export async function adoptSettings(values: Record<string, unknown>, at: number): Promise<void> {
+	const theirs = Object.fromEntries(Object.entries(DEFAULT_SETTINGS).filter(([k, v]) => k !== "theme" && k in values && (typeof values[k] === typeof v || k === "presetId")).map(([k]) => [k, values[k]]));
 	// Changed in place: a page that is open edits this very object.
-	const next = store.settings as unknown as Record<string, unknown>;
-	for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
-		if (k !== "theme" && k in values && (typeof values[k] === typeof v || k === "presetId")) next[k] = values[k];
-	}
-	lastShared = JSON.stringify(sharedSettings());
-	await kvSet("settings", store.settings);
-	await kvSet("settingsAt", at);
+	Object.assign(store.settings, theirs);
+	Object.assign(saved, structuredClone(theirs));
+	await kvUpdate(["settings"], ([old]) => ({ settings: { ...complete(old as Partial<AppSettings> | undefined), ...theirs }, settingsAt: at }));
 }
 
 let localChange: () => void = () => {};

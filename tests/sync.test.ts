@@ -58,6 +58,8 @@ class Device implements Local {
 	imported: string[] = [];
 	crashOnSave = false;
 	version = "1.0";
+	/** Called between any two steps of a sync, for tests in which something else happens meanwhile. */
+	meanwhile = () => {};
 	private c: Cloud;
 	constructor(c: Cloud) {
 		this.c = c;
@@ -66,33 +68,50 @@ class Device implements Local {
 		for (const g of gs) this.games.set(g.session.id, g);
 	}
 	erase(id: string) {
-		this.games.delete(id);
-		this.deleted.push(id);
+		if (this.games.delete(id)) this.deleted = [...new Set([...this.deleted, id])];
 	}
 	/** Import a deleted game from a backup file. */
 	restore(g: Game) {
+		if (!this.games.has(g.session.id)) this.imported.push(g.session.id);
 		this.play(g);
 		this.deleted = this.deleted.filter((id) => id !== g.session.id);
-		this.imported.push(g.session.id);
 	}
 	async sync() {
-		return (await sync(this.state, this.c.key, this.c.token, this, this.c.call, this.version)).received;
+		const call: Call = async (...a) => {
+			this.meanwhile();
+			const r = await this.c.call(...a);
+			this.meanwhile();
+			return r as never;
+		};
+		return (await sync(structuredClone(this.state), this.c.key, this.c.token, this, call, this.version)).received;
 	}
 	names = () => [...this.games.keys()].sort();
-	ids = async () => [...this.games.keys()];
-	load = async (ids: string[]) => ids.flatMap((id) => this.games.get(id) ?? []);
-	add = async (gs: Game[]) => this.play(...gs);
-	remove = async (ids: string[]) => ids.forEach((id) => this.games.delete(id));
-	settings = async () => this.shared;
-	applySettings = async (s: SharedSettings) => void (this.shared = s);
-	deletions = async () => [...this.deleted];
-	deletionsDone = async (ids: string[]) => void (this.deleted = this.deleted.filter((x) => !ids.includes(x)));
-	restored = async () => [...this.imported];
-	restoredDone = async (ids: string[]) => void (this.imported = this.imported.filter((x) => !ids.includes(x)));
-	saveState = async (s: SyncState) => {
+	private step =
+		<A extends unknown[], R>(f: (...a: A) => R) =>
+		async (...a: A): Promise<R> => {
+			this.meanwhile();
+			const r = f(...a);
+			await null;
+			this.meanwhile();
+			return r;
+		};
+	lists = this.step(() => ({ ids: [...this.games.keys()], deletions: [...this.deleted], restored: [...this.imported] }));
+	load = this.step((ids: string[]) => ids.flatMap((id) => this.games.get(id) ?? []));
+	add = this.step((gs: Game[]) => {
+		const wanted = gs.filter((g) => !this.deleted.includes(g.session.id));
+		this.play(...wanted);
+		return wanted.map((g) => g.session.id);
+	});
+	remove = this.step((ids: string[]) => ids.filter((id) => !this.imported.includes(id) && this.games.delete(id)));
+	bringBack = this.step((ids: string[]) => void (this.imported = [...new Set([...this.imported, ...ids.filter((id) => this.games.has(id))])]));
+	settings = this.step(() => this.shared);
+	applySettings = this.step((s: SharedSettings) => void (this.shared = s));
+	deletionsDone = this.step((ids: string[]) => void (this.deleted = this.deleted.filter((x) => !ids.includes(x))));
+	restoredDone = this.step((ids: string[]) => void (this.imported = this.imported.filter((x) => !ids.includes(x))));
+	saveState = this.step((s: SyncState) => {
 		if (this.crashOnSave) throw new Error("app closed");
 		this.state = structuredClone(s);
-	};
+	});
 }
 
 describe("encryption", () => {
@@ -363,8 +382,67 @@ describe("syncing devices", () => {
 		expect(b.names()).toEqual(a.names());
 	});
 
-	it("never loses or invents a game over hundreds of random steps with a bad connection", async () => {
-		let back = 0;
+	it("a game imported from a backup file at any moment of a sync is never lost", async () => {
+		const g = game(1);
+		const id = g.session.id;
+		for (const pending of [true, false]) {
+			// `pending`: deleted before the sync, which is about to pass that on. Otherwise deleted and imported in one go.
+			let moments = 0;
+			for (let at = 0; ; at++) {
+				const c = await cloud();
+				const [a, b] = [new Device(c), new Device(c)];
+				a.play(g, game(2));
+				await a.sync();
+				await b.sync();
+				if (pending) a.erase(id);
+				let now = 0;
+				a.meanwhile = () => {
+					if (now++ !== at) return;
+					a.erase(id);
+					a.restore(g);
+				};
+				await a.sync();
+				a.meanwhile = () => {};
+				if (now <= at) break;
+				moments++;
+				for (const d of [a, b, a, b]) await d.sync();
+				expect([a.games.has(id), b.games.has(id)], `moment ${at}`).toEqual([true, true]);
+			}
+			expect(moments).toBeGreaterThan(10);
+		}
+	});
+
+	it("asks a server that could not take imported games back again after an update, and not before", async () => {
+		const c = await cloud();
+		const real = c.call;
+		const sent: number[] = [];
+		let takesBack = false;
+		c.call = (path, body, token) => {
+			const { push } = body as { push?: { back?: true }[] };
+			if (push) sent.push(push.length);
+			return real(path, takesBack ? body : JSON.parse(JSON.stringify(body).replaceAll('"back":true', '"other":true')), token);
+		};
+		const [a, b] = [new Device(c), new Device(c)];
+		const g = game(1);
+		a.play(g);
+		await a.sync();
+		await b.sync();
+		a.erase(g.session.id);
+		await a.sync();
+		await b.sync();
+		a.restore(g);
+		sent.length = 0;
+		for (let i = 0; i < 3; i++) await a.sync();
+		expect([sent, a.names(), a.imported]).toEqual([[1], [g.session.id], [g.session.id]]);
+		takesBack = true;
+		a.version = "1.1";
+		await a.sync();
+		await b.sync();
+		expect([a.imported, b.names()]).toEqual([[], [g.session.id]]);
+	});
+
+	it("never loses or invents a game over hundreds of random steps: bad connection, crashes, two tabs, imports, and changes in the middle of a sync", async () => {
+		let [back, midway] = [0, 0];
 		for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
 			const c = await cloud();
 			const rng = seeded(seed);
@@ -372,40 +450,50 @@ describe("syncing devices", () => {
 			const alive = new Set<string>();
 			const all = new Map<string, Game>();
 			let next = seed * 1000;
+			const play = (d: Device) => {
+				const g = game(next++, 2);
+				d.play(g);
+				alive.add(g.session.id);
+				all.set(g.session.id, g);
+			};
+			const erase = (d: Device) => {
+				const id = d.names()[Math.floor(rng() * d.games.size)];
+				// If another device does not know yet that its import arrived, it would bring the game back once more.
+				if (!id || devices.some((x) => x !== d && x.imported.includes(id))) return;
+				d.erase(id);
+				alive.delete(id);
+			};
+			const restore = (d: Device) => {
+				// One deleted earlier, on a device that knows it was, unless another device still has to pass that on.
+				const some = [...all.values()].filter((g) => !alive.has(g.session.id) && !d.games.has(g.session.id) && devices.every((x) => x === d || !x.deleted.includes(g.session.id)));
+				if (!some.length) return;
+				const g = some[Math.floor(rng() * some.length)];
+				d.restore(g);
+				alive.add(g.session.id);
+				back++;
+			};
+			const act = (d: Device) => [play, play, erase, restore][Math.floor(rng() * 4)](d);
 			for (let step = 0; step < 120; step++) {
 				const d = devices[Math.floor(rng() * 3)];
-				const what = rng();
-				if (what < 0.4) {
-					const g = game(next++, 2);
-					d.play(g);
-					alive.add(g.session.id);
-					all.set(g.session.id, g);
-				} else if (what < 0.48 && d.games.size) {
-					const id = d.names()[Math.floor(rng() * d.games.size)];
-					// If another device does not know yet that its import arrived, it would bring the game back once more.
-					if (devices.some((x) => x !== d && x.imported.includes(id))) continue;
-					d.erase(id);
-					alive.delete(id);
-				} else if (what < 0.54) {
-					// Bring back a game deleted earlier, on a device that knows it was, unless another device still has to pass that on.
-					const g = [...all.values()].find((g) => !alive.has(g.session.id) && !d.games.has(g.session.id) && devices.every((x) => x === d || !x.deleted.includes(g.session.id)));
-					if (!g) continue;
-					d.restore(g);
-					alive.add(g.session.id);
-					back++;
-				} else if (what < 0.58) d.crashOnSave = !d.crashOnSave;
-				else {
-					c.net.after = rng() < 0.5;
-					c.net.fail = () => rng() < 0.25;
-					await d.sync().catch(() => {});
+				if (rng() < 0.45) {
+					act(d);
+					continue;
 				}
+				c.net.after = rng() < 0.5;
+				c.net.fail = () => rng() < 0.25;
+				d.meanwhile = () => {
+					if (rng() < 0.03) throw new Error("app closed");
+					if (rng() < 0.03 && ++midway) act(d);
+				};
+				await Promise.all([d.sync().catch(() => {}), rng() < 0.3 && d.sync().catch(() => {})]);
+				d.meanwhile = () => {};
 			}
 			c.net.fail = () => false;
-			for (const d of devices) d.crashOnSave = false;
-			for (let i = 0; i < 2; i++) for (const d of devices) await d.sync();
+			for (let i = 0; i < 3; i++) for (const d of devices) await d.sync();
 			for (const d of devices) expect(d.names(), `seed ${seed}`).toEqual([...alive].sort());
 			expect(devices.flatMap((d) => d.imported.filter((id) => d.games.has(id)))).toEqual([]);
 		}
 		expect(back).toBeGreaterThan(20);
+		expect(midway).toBeGreaterThan(50);
 	});
 });

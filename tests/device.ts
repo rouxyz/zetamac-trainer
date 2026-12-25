@@ -26,6 +26,14 @@ export function cloud(over: Partial<Env> = {}) {
 	return { env, net, fetch, rows };
 }
 export type Cloud = ReturnType<typeof cloud>;
+
+/** The server as it was before it could take deleted games back. */
+export function olderCloud() {
+	const c = cloud();
+	const send = c.fetch;
+	c.fetch = (url, init) => send(url, { ...init, body: init.body && String(init.body).replaceAll('"back":true', '"other":true') });
+	return c;
+}
 export const lost = async (): Promise<void> => {
 	throw new TypeError("connection lost");
 };

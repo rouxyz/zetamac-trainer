@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeBackup, parseBackup } from "../src/data/backup";
 import { message } from "../src/account/api";
-import { cloud, device, lost } from "./device";
+import { cloud, device, lost, olderCloud } from "./device";
 import { baseline, simulate } from "./sim";
 
 // Turning passwords into keys is slow on purpose, and much slower on a busy computer.
@@ -152,6 +152,57 @@ describe("changing accounts while something else is going on", () => {
 		expect((await d.data()).sessions).toHaveLength(2);
 	});
 
+	it("a tab that has not heard of the log-out does not clear games played since", async () => {
+		for (const offline of [false, true]) {
+			const c = cloud();
+			const tab1 = await device(c);
+			await tab1.signUp("ada", PASSWORD);
+			const tab2 = await device(c, tab1.disk);
+			await tab2.logOut(false);
+			const since = await save(tab2, 7); // played on without an account
+			if (offline) c.net.before = lost;
+			await expect(tab1.logOut(true)).rejects.toMatchObject({ code: "logged_out" });
+			expect(await tab2.games()).toEqual(since);
+		}
+	});
+
+	it("clears a device only of games that the account has said it has", async () => {
+		const c = cloud();
+		const tab1 = await device(c);
+		await tab1.signUp("ada", PASSWORD);
+		const tab2 = await device(c, tab1.disk);
+		await save(tab1, 1);
+		let late: string[] = [];
+		c.net.after = async (path) => {
+			// Finished in the other tab while this one's last request is on its way.
+			if (path === "/sync" && (await c.rows("SELECT COUNT(*) FROM items WHERE id <> 'settings'")) === 1 && !late.length) late = await save(tab2, 2);
+		};
+		await expect(tab1.logOut(true)).rejects.toMatchObject({ code: "not_sent" });
+		expect(await tab2.games()).toEqual(expect.arrayContaining(late));
+		await tab1.logOut(true); // a moment later
+		expect(await tab2.kvAll()).not.toHaveProperty("account");
+		await tab1.logIn("ada", PASSWORD);
+		expect(await tab1.games()).toHaveLength(2);
+	});
+
+	it("a tab left behind by a log-out does not delete what the account shares", async () => {
+		const c = cloud();
+		const tab1 = await device(c);
+		for (const n of [1, 2]) {
+			const g = played(n, 60);
+			await tab1.saveSession(g.session, g.questions);
+		}
+		await tab1.signUp("ada", PASSWORD);
+		await tab1.setShareLevel("everything");
+		await tab1.syncNow();
+		const tab2 = await device(c, tab1.disk);
+		await tab1.logOut(true);
+		await tab2.kvSet("sharedOn", `${tab2.store.settings.shareId}|yesterday`);
+		await tab2.syncNow();
+		await tab2.shareIfDue(); // after whatever the sync has started
+		expect(await c.rows("SELECT COUNT(*) FROM shared_games")).toBe(2);
+	});
+
 	it("a second tab does not bring back an account that the first one logged out of", async () => {
 		const c = cloud();
 		const tab1 = await device(c);
@@ -240,6 +291,22 @@ describe("settings that follow the account", () => {
 		expect(fast.store.settings).toMatchObject({ daysPerWeek: 6, countMe: false });
 	});
 
+	it("are sent as they are stored, not as another tab remembers them", async () => {
+		const c = cloud();
+		const tab1 = await device(c);
+		await tab1.signUp("ada", PASSWORD);
+		const tab2 = await device(c, tab1.disk);
+		tab1.store.settings.daysPerWeek = 2;
+		await tab1.saveSettings();
+		await tab2.syncNow();
+		tab2.store.settings.paceBar = false; // on a page that still shows the old days
+		await tab2.saveSettings();
+		await tab1.syncNow();
+		const other = await device(c);
+		await other.logIn("ada", PASSWORD);
+		expect(other.store.settings).toMatchObject({ daysPerWeek: 2, paceBar: false });
+	});
+
 	it("can still be changed on a page that was open when newer ones arrived", async () => {
 		const c = cloud();
 		const a = await device(c);
@@ -287,6 +354,62 @@ describe("an account that has taken all it can for the day", () => {
 		const other = await device(c);
 		await other.logIn("ada", PASSWORD);
 		expect(await other.games()).toEqual(ids);
+	});
+});
+
+describe("updating from version 1.7.2", () => {
+	/**
+	 * A device exactly as 1.7.2 leaves it. That version kept no list of imported games and took them
+	 * for sent, although the server ignored them. Games: 1 and 2 synced, 3 deleted, 4 and 5 deleted and
+	 * then imported again, 6 not sent yet, 7 deleted but not sent yet.
+	 */
+	async function before(c: ReturnType<typeof cloud>) {
+		const d = await device(c);
+		await d.signUp("ada", PASSWORD);
+		const ids = await save(d, 1, 2, 3, 4, 5, 7);
+		d.store.settings.daysPerWeek = 3;
+		await d.saveSettings();
+		await d.syncNow();
+		const again = ids.slice(3, 5);
+		const file = [(await d.allSessions()).filter((s) => again.includes(s.id)), (await d.allQuestions()).filter((q) => again.includes(q.sessionId))] as const;
+		for (const id of ids.slice(2, 5)) await d.deleteSession(id);
+		await d.syncNow();
+		await d.bulkPut(...file, null, false);
+		const { sync, ...rest } = (await d.kvGet<{ sync: { cursor: number; known: string[]; settingsAt: number } }>("account"))!;
+		await d.kvSet("account", { ...rest, sync: { cursor: sync.cursor, known: [...sync.known, ...again], settingsAt: sync.settingsAt } });
+		await d.kvDelete("restored");
+		await d.deleteSession(ids[5]);
+		const [unsent] = await save(d, 6);
+		return { disk: d.disk, here: [ids[0], ids[1], ...again, unsent].sort(), again };
+	}
+
+	it("keeps every game and setting, and sends imported games to the account", async () => {
+		const c = cloud();
+		const { disk, here } = await before(c);
+		const d = await device(c, disk);
+		await d.syncNow();
+		expect(d.status()!.error).toBe(null);
+		expect([await d.games(), d.store.settings.daysPerWeek]).toEqual([here, 3]);
+		const other = await device(c);
+		await other.logIn("ada", PASSWORD);
+		expect([await other.games(), other.store.settings.daysPerWeek]).toEqual([here, 3]);
+		await d.logOut(true);
+		await d.logIn("ada", PASSWORD);
+		expect(await d.games()).toEqual(here);
+	});
+
+	it("keeps them on the device if the server is still the old one", async () => {
+		const c = olderCloud();
+		const { disk, here, again } = await before(c);
+		const d = await device(c, disk);
+		await d.syncNow();
+		await d.syncNow();
+		expect(await d.games()).toEqual(here);
+		await expect(d.logOut(true)).rejects.toMatchObject({ code: "only_here" });
+		expect(await d.games()).toEqual(here);
+		const other = await device(c);
+		await other.logIn("ada", PASSWORD);
+		expect(await other.games()).toEqual(here.filter((id) => !again.includes(id)));
 	});
 });
 
@@ -363,10 +486,7 @@ describe("games deleted and then imported again from a backup file", () => {
 	});
 
 	it("are never removed by clearing the device while the account does not have them", async () => {
-		const c = cloud();
-		// A server from before it knew `back`.
-		const send = c.fetch;
-		c.fetch = (url, init) => send(url, { ...init, body: init.body && String(init.body).replaceAll('"back":true', '"other":true') });
+		const c = olderCloud();
 		const { d, ids } = await restored(c);
 		await d.syncNow();
 		await d.syncNow();
@@ -374,6 +494,27 @@ describe("games deleted and then imported again from a backup file", () => {
 		expect(await d.games()).toEqual(ids);
 		expect(d.status()!.username).toBe("ada");
 		expect(await c.rows("SELECT bytes FROM users")).toBeLessThan(10_000); // asked once, not every time
+	});
+
+	it("can be deleted for good, and the device cleared, although the account also holds something unreadable", async () => {
+		const c = cloud();
+		const a = await device(c);
+		await a.signUp("ada", PASSWORD);
+		const [bad, x, y] = await save(a, 1, 2, 3);
+		await a.syncNow();
+		await c.env.DB.prepare("UPDATE items SET blob = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' WHERE id = ?").bind(bad).run();
+		const b = await device(c);
+		await b.logIn("ada", PASSWORD);
+		const file = { sessions: await b.allSessions(), questions: await b.allQuestions(), settings: {} };
+		await b.clearHistory();
+		await b.importBackup(file, false); // before the deletion was sent
+		await b.syncNow();
+		await a.deleteSession(x);
+		await a.syncNow();
+		await b.syncNow();
+		expect(await b.games()).toEqual([y]);
+		await b.logOut(true);
+		expect(await b.games()).toEqual([]);
 	});
 
 	it("do not stand in the way when the account never lost them", async () => {

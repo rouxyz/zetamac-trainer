@@ -3,9 +3,9 @@
 
 import { validateSettings } from "../core/generate";
 import type { GameSettings, QuestionRecord } from "../core/types";
-import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, deletions, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, restored, restoredDone, sessionIds } from "../data/db";
+import { allQuestions, allSessions, bringBack, clearAll, clearHistory, clearIfSafe, deletionsDone, dropSessions, kvDelete, kvGet, kvSet, restoredDone, sessionIds, storeFetched, syncLists } from "../data/db";
 import { isPlaying } from "../ui/play";
-import { adoptSettings, APP_VERSION, DEFAULT_SETTINGS, invalidate, loadSettings, onLocalChange, saveSettings, sharedSettings, store } from "../ui/store";
+import { adoptSettings, APP_VERSION, DEFAULT_SETTINGS, invalidate, loadSettings, onLocalChange, saveSettings, store, storedSettings } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
 import { deriveKeys, newDataKey, normaliseUsername, rewrapDataKey, sameKey, supported, unwrapDataKey } from "./crypto";
 import { setShareLevel, shareIfDue, withdrawLater } from "./share";
@@ -62,7 +62,7 @@ async function stillOn(token: string): Promise<Account> {
 
 /** `changed` is called when games or settings from elsewhere have been stored. */
 const local = (token: string, changed: () => void): Local => ({
-	ids: sessionIds,
+	lists: syncLists,
 	async load(ids) {
 		if (ids.length === 0) return [];
 		const want = new Set(ids);
@@ -73,15 +73,17 @@ const local = (token: string, changed: () => void): Local => ({
 	},
 	async add(games) {
 		await stillOn(token);
-		await bulkPut(games.map((g) => g.session), games.flatMap((g) => g.questions), null, false);
-		changed();
+		const stored = await storeFetched(games.map((g) => g.session), games.flatMap((g) => g.questions));
+		if (stored.length) changed();
+		return stored;
 	},
 	async remove(ids) {
 		await stillOn(token);
-		await dropSessions(ids);
-		changed();
+		const dropped = await dropSessions(ids);
+		if (dropped.length) changed();
+		return dropped;
 	},
-	settings: async () => ({ at: (await kvGet<number>("settingsAt")) ?? 0, values: sharedSettings() }),
+	settings: storedSettings,
 	async applySettings(s) {
 		const v = s.values as { game?: GameSettings };
 		if (v.game && validateSettings(v.game) !== null) return;
@@ -92,10 +94,9 @@ const local = (token: string, changed: () => void): Local => ({
 		// Sharing was changed on another device: nothing may stay behind under this one's old id.
 		if (sharedAs && sharedAs !== store.settings.shareId) await withdrawLater(sharedAs);
 	},
-	deletions,
 	deletionsDone,
-	restored,
 	restoredDone,
+	bringBack,
 	async saveState(s) {
 		const a = await stillOn(token);
 		a.sync = s;
@@ -114,9 +115,12 @@ export function syncNow(): Promise<void> {
 	if (!account?.token) return Promise.resolve();
 	busy = (async () => {
 		let received = false;
+		/** Whether everything went through, as opposed to there being nobody logged in any more. */
+		let done = false;
 		try {
 			do {
 				again = false;
+				done = false;
 				lastError = null;
 				const a = await latest();
 				const token = a?.token;
@@ -126,6 +130,7 @@ export function syncNow(): Promise<void> {
 					const now = await stillOn(token);
 					now.lastSync = Date.now();
 					await kvSet("account", now);
+					done = true;
 				} catch (e) {
 					lastError = e;
 					const now = await latest();
@@ -146,8 +151,8 @@ export function syncNow(): Promise<void> {
 			busy = null;
 			if (received) invalidate(true);
 			listener(received);
-			// Not after a failed sync: games missing here would look deleted.
-			if (!lastError) void shareIfDue();
+			// Not unless all went well: games missing here would look deleted.
+			if (done) void shareIfDue();
 		}
 	})();
 	return busy;
@@ -248,7 +253,7 @@ export async function logIn(username: string, password: string, replace = false)
 	await begin({ username: r.username, token: r.token, key, wrapped: r.key, sync: before?.sync ?? freshState(), lastSync: before?.lastSync ?? null });
 }
 
-/** With `clear`, unsent games are sent first and nothing is removed if that fails. */
+/** With `clear`, unsent games are sent first, and nothing is removed unless the account has every game. */
 export async function logOut(clear: boolean): Promise<void> {
 	const a = account;
 	if (!a) return;
@@ -256,16 +261,16 @@ export async function logOut(clear: boolean): Promise<void> {
 		if (!a.token) throw new ApiError("logged_out");
 		await syncNow();
 		if (lastError) throw lastError;
-		const here = new Set(await sessionIds());
-		if ((await restored()).some((id) => here.has(id))) throw new ApiError("only_here");
+		// Logged out in another tab: whatever has been played since was sent nowhere.
+		const now = await latest();
+		if (now?.token !== a.token) throw new ApiError("logged_out");
+		const missing = await clearIfSafe(now.sync.known);
+		if (missing.length) throw new ApiError(missing.some((id) => now.sync.asked?.includes(id)) ? "only_here" : "not_sent");
 	}
 	account = null;
 	clearTimeout(timer);
 	await kvDelete("account");
 	if (clear) {
-		await clearHistory();
-		await kvDelete("deletions");
-		await kvDelete("owner");
 		await forgetSharing();
 		invalidate(true);
 	}

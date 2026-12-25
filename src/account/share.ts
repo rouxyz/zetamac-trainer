@@ -7,7 +7,7 @@ import type { QuestionRecord } from "../core/types";
 import { kvGet, kvSet } from "../data/db";
 import { type SharedGame, sharedGame, sharedStats } from "../engine/share";
 import { startOfDay } from "../engine/trajectory";
-import { data, saveSettings, store } from "../ui/store";
+import { data, saveSettings, store, storedSettings } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
 
 export type ShareLevel = "off" | "averages" | "everything";
@@ -110,6 +110,8 @@ async function shareOnce(force: boolean): Promise<void> {
 	const id = store.settings.shareId;
 	try {
 		await withdraw();
+		// Changed in another tab, or gone with a log-out there: then this tab has no say in it.
+		if ((await storedSettings()).values.shareId !== store.settings.shareId) return;
 		const { shareStats, shareFull, shareId } = store.settings;
 		const last = (await kvGet<string>("sharedOn")) ?? "";
 		if (!shareStats || !shareId || (!force && last === stamp(shareId))) return;
