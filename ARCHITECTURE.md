@@ -49,6 +49,7 @@ src/
 server/                  account server: accounts.ts (logic), captcha.ts, worker.ts (Cloudflare entry), dev.ts (local)
 sw.template.js           service worker; vite.config.ts injects the precache list + version
 tests/                   Vitest: core, engine (with a simulated player), data (fake-indexeddb)
+scripts/                 run by hand: forecast against real games, coach against plain play in simulation
 e2e/                     Playwright: gameplay, timer, negatives, offline, adaptive, backup
 ```
 
