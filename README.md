@@ -96,6 +96,7 @@ npm run preview      # serve dist/ at http://localhost:4173 (service worker acti
 npx playwright install chromium   # once, for end-to-end tests
 npm run test:e2e     # builds, serves, runs Playwright (iPhone 15 Pro emulation)
 npm run check        # everything above
+npm run forecast -- <backup.json>   # how good the forecasts were for your own games (docs/TESTING.md)
 ```
 
 To test on a phone on the same network, run `npm run build && npx vite preview --host`. Then open `http://<computer-ip>:4173`. Service workers need HTTPS except on localhost, so test offline mode on a deployed HTTPS URL.

@@ -161,7 +161,7 @@ This document records what the training design rests on. It covers two areas: th
 | H3 | The fatigue heuristic separates a bad day from a real decline. | Flagged sessions are listed, so the user can judge. Deterioration requires at least 2 sessions. |
 | H4 | An 80% target success rate is a good default for weakness practice. | The target is a setting that the user can change. |
 | H5 | Counting effective practice days as 1 − e^(−answers/150) predicts progress better than counting answers. | "Where you should be" uses it. If heavy days regularly beat the prediction, the formula is wrong. |
-| H6 | Re-tests, pace targets and methods beat plain Normal games. | Checkpoint games against the forecast. Simulation cannot settle this. |
+| H6 | Re-tests, pace targets and methods beat plain Normal games. | Checkpoint games against the forecast (`npm run forecast` on an exported backup). Simulation cannot settle this. |
 
 ### A12. Added in version 1.1: forecasting, goals, spacing within a day
 

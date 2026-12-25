@@ -27,6 +27,8 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | | **Problem book** scheduling. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work. |
 | | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
 | `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
+| `programme.test.ts` | **The simulator behind `npm run simulate`:** its true score matches the Normal games it plays, it plans exactly what the app's coach would, every way of practising gets the same time, and a result is called only by the rules fixed in advance. Whether the coach helps is not tested, because that depends on assumptions. |
+| `forecast.test.ts` | **`npm run forecast`:** a forecast never uses anything from after its moment, the averages and ranges are right, and nothing is concluded from too few games or days. |
 | `server.test.ts` | **Account server** over SQLite: unique names, right and wrong passwords, one try per captcha, guessing limits, password change, deletion, separate accounts, paging, malformed uploads, other sites. |
 | | **Counting players:** once a day each even if an answer is lost, daily, weekly and monthly numbers that match the truth over 75 simulated days, no trace of a device after two days, and limits. |
 | `share.test.ts` | **Sharing:** averages and whole games contain only the documented fields, every kind of game the app can make is accepted by the server unchanged, and a backup file cannot switch sharing on. |
@@ -92,3 +94,24 @@ Record the date, iOS version and result for each item.
 
 **Display:**
 - [ ] Light theme and Dark theme are both readable; charts show a tooltip when tapped.
+
+## By hand: does the coach help, and is the forecast right?
+
+**Your own games.** Export a backup (Settings → Export JSON), then:
+
+```bash
+npm run forecast -- path/to/zetadrill-backup-2026-12-25.json    # --all lists every game
+```
+
+For every finished plain Normal 120 s game, checkpoints included, it works out what the app would have said from earlier answers only: "You now" just before the game, "Where you should be", and the forecast from 7 and 14 days before. Then it shows:
+- the average error, whether scores came out above or below, and how often the ranges held;
+- whether simply using the average of your last five plain games would have been closer.
+
+Things to know:
+- It runs on your computer and sends nothing. A backup holds everything typed in the app, so do not commit one; `.gitignore` covers the usual file name.
+- It concludes nothing from fewer than 10 games over 5 different days (5 different weeks for the forecasts made ahead). Games on one day share the same form, so days count more than games.
+- If scores in checkpoints come out clearly below "You now", training is not carrying over in full to a plain game.
+- It uses the planned days per week and the time zone of the moment you run it.
+- `npm run forecast -- --made-up 20` does the same on simulated learners.
+
+**Simulated learners.** `npm run simulate` compares the coach with plain Normal games in about a minute; `--full` runs the whole plan behind `ADAPTIVE_ENGINE.md` §6.5 in about an hour. The options are at the top of `scripts/compare-coach.ts`. Simulation cannot show what happens to real people.
