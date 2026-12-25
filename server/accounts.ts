@@ -76,7 +76,7 @@ const ITEM_STEP = 5;
 /** Per address and day: a class can sign up in one lesson, with some mistakes. */
 const SIGNUPS_PER_ADDRESS = 40;
 const CAPTCHAS_PER_ADDRESS = 200;
-/** Password changes and account deletions, per address and day. */
+/** Password changes, per address and day. Deleting an account is limited only for each account: nobody else may stand in its way. */
 const PASSWORDS_PER_ADDRESS = 100;
 const PAGE = 200;
 const MAX_BLOB = 200_000;
@@ -105,11 +105,12 @@ export const MAX_SHARED_GAMES = 2000;
 const SHARING_MAX_DB = 250_000_000;
 const SHARED_PUSHES_A_DAY = 1000;
 /**
- * Per address, in units of 2,500 questions, at least one for each request. A first share of
- * 2,000 games takes 100 requests, and it takes nine addresses to use up everyone's 1,000.
+ * Per address, in units of 4,000 questions, which is as much as the app puts in one request, and
+ * at least one for each request. A first share of 2,000 games takes 100 requests (more if they
+ * have over 200 questions each), and it takes nine addresses to use up everyone's 1,000.
  */
 const SHARED_PER_ADDRESS = 120;
-const SHARED_UNIT = 2500;
+const SHARED_UNIT = 4000;
 /** For the same reason, counting stops for the day here. Each device takes some ten rows, and more the longer it stays. */
 export const MAX_COUNTED_A_DAY = 4000;
 /** Per address, where a whole school can share one. */
@@ -183,23 +184,29 @@ async function setUp(db: Database): Promise<string> {
 	return secret;
 }
 
+/** What to count under which key, how much of it is allowed, and in which window. */
+type Rule = [key: string, max: number, windowMs: number];
+
 /**
- * Count one event (or `by`) against a limit, and refuse it if that makes more than `max` in the window.
- * Refusing writes nothing. Windows are whole hours or UTC days rather than starting with the first
- * event, so that what is stored does not say to the millisecond when that was.
+ * Count one event (or `by`) against one or more limits, and refuse it if that makes more than `max` in any
+ * of them. That is one step: a refusal writes nothing, so it does not use up what is left of the others.
+ * Windows are whole hours or UTC days rather than starting with the first event, so that what is stored
+ * does not say to the millisecond when that was.
  */
-async function limit(db: Database, key: string, max: number, windowMs: number, now: number, by = 1, code = "slow_down"): Promise<void> {
+async function limits(db: Database, rules: Rule[], now: number, by = 1, code = "slow_down"): Promise<void> {
 	const row = await db
 		.prepare(
-			`INSERT INTO hits (k, n, expires) VALUES (?1, ?4, ?2)
-			 ON CONFLICT (k) DO UPDATE SET n = CASE WHEN expires <= ?3 THEN ?4 ELSE n + ?4 END, expires = ?2
-			 WHERE expires <= ?3 OR n + ?4 <= ?5
+			`WITH rules AS (SELECT json_extract(value, '$[0]') AS k, json_extract(value, '$[1]') AS max, json_extract(value, '$[2]') AS ends FROM json_each(?1))
+			 INSERT INTO hits (k, n, expires) SELECT k, ?2, ends FROM rules
+			 WHERE NOT EXISTS (SELECT 1 FROM rules r JOIN hits h ON h.k = r.k WHERE h.expires > ?3 AND h.n + ?2 > r.max)
+			 ON CONFLICT (k) DO UPDATE SET n = CASE WHEN expires <= ?3 THEN excluded.n ELSE n + excluded.n END, expires = excluded.expires
 			 RETURNING n`,
 		)
-		.bind(key, (Math.floor(now / windowMs) + 1) * windowMs, now, by, max)
+		.bind(JSON.stringify(rules.map(([key, max, windowMs]) => [key, max, (Math.floor(now / windowMs) + 1) * windowMs])), by, now)
 		.first<{ n: number }>();
 	if (!row) throw new Refuse(429, code);
 }
+const limit = (db: Database, key: string, max: number, windowMs: number, now: number, by = 1, code?: string) => limits(db, [[key, max, windowMs]], now, by, code);
 
 /** Exact numbers would say more than a limit needs. */
 const inSteps = (n: number, step: number) => Math.ceil(n / step) * step;
@@ -214,11 +221,14 @@ interface User {
 	bytes: number;
 }
 
+/** Dates are kept to the day: README.md says so, and nothing needs the time. */
+const dayOf = (now: number) => Math.floor(now / DAY) * DAY;
+
 async function newToken(db: Database, userId: number, now: number): Promise<string> {
 	const token = randomHex(32);
 	await db.batch([
 		db.prepare("DELETE FROM tokens WHERE expires <= ?").bind(now),
-		db.prepare("INSERT INTO tokens (hash, user_id, expires) VALUES (?, ?, ?)").bind(await sha(token), userId, now + TOKEN_LIFE),
+		db.prepare("INSERT INTO tokens (hash, user_id, expires) VALUES (?, ?, ?)").bind(await sha(token), userId, dayOf(now) + TOKEN_LIFE),
 	]);
 	return token;
 }
@@ -283,7 +293,7 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			// ON CONFLICT covers two people taking the same name at the same moment.
 			const row = await db
 				.prepare("INSERT INTO users (username, auth_salt, auth_hash, wrapped_key, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT (username) DO NOTHING RETURNING id")
-				.bind(name, salt, await sha(salt + auth), key, now)
+				.bind(name, salt, await sha(salt + auth), key, dayOf(now))
 				.first<{ id: number }>();
 			if (!row) throw new Refuse(409, "taken");
 			return { username: name, token: await newToken(db, row.id, now) };
@@ -311,8 +321,7 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 
 		case "/password": {
 			const { user, tokenHash } = await currentUser(db, req, now);
-			await limit(db, `password|${user.id}`, 10, HOUR, now);
-			await limit(db, `passwords|${await address("ip")}`, PASSWORDS_PER_ADDRESS, DAY, now);
+			await limits(db, [[`password|${user.id}`, 10, HOUR], [`passwords|${await address("ip")}`, PASSWORDS_PER_ADDRESS, DAY]], now);
 			if (!(await proves(user, authKey(body.auth)))) throw new Refuse(403, "wrong_password");
 			const salt = randomHex(16);
 			await db.batch([
@@ -427,12 +436,11 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 
 		case "/delete": {
 			const { user } = await currentUser(db, req, now);
-			await limit(db, `password|${user.id}`, 10, HOUR, now);
-			await limit(db, `passwords|${await address("ip")}`, PASSWORDS_PER_ADDRESS, DAY, now);
+			await limit(db, `delete|${user.id}`, 5, HOUR, now);
 			if (!(await proves(user, authKey(body.auth)))) throw new Refuse(403, "wrong_password");
 			await db.batch([
 				...["DELETE FROM items WHERE user_id = ?", "DELETE FROM tokens WHERE user_id = ?", "DELETE FROM users WHERE id = ?"].map((s) => db.prepare(s).bind(user.id)),
-				db.prepare("DELETE FROM hits WHERE k IN (?1, ?2, ?3) OR k LIKE 'login|%|' || ?4").bind(`password|${user.id}`, `items|${user.id}`, `deletions|${user.id}`, await scrambled(user.username)),
+				db.prepare("DELETE FROM hits WHERE k IN (?1, ?2, ?3, ?4) OR k LIKE 'login|%|' || ?5").bind(`password|${user.id}`, `delete|${user.id}`, `items|${user.id}`, `deletions|${user.id}`, await scrambled(user.username)),
 			]);
 			return {};
 		}
@@ -546,10 +554,8 @@ async function sync(db: Database, user: User, body: Body, dbSize: number, now: n
 		const deleting = push.every((p) => p.blob === null);
 		// Deletions and settings (always the same one row) work however full the account is.
 		if (push.some((p) => p.blob !== null && p.id !== "settings") && user.bytes + bytes > (dbSize > NEARLY_FULL ? SHARE : MAX_BYTES)) throw new Refuse(413, "account_full");
-		const count = async (what: string, each: number, together: number) => {
-			await limit(db, `${what}|${user.id}`, each, DAY, now, inSteps(push.length, ITEM_STEP), "enough_today");
-			await limit(db, `${what}-from|${await ip()}`, together, DAY, now, inSteps(push.length, ITEM_STEP), "enough_today");
-		};
+		const count = async (what: string, each: number, together: number) =>
+			limits(db, [[`${what}|${user.id}`, each, DAY], [`${what}-from|${await ip()}`, together, DAY]], now, inSteps(push.length, ITEM_STEP), "enough_today");
 		await count("items", MAX_ITEMS_A_DAY, ITEMS_PER_ADDRESS).catch((e) => {
 			if (!deleting || !(e instanceof Refuse)) throw e;
 			return count("deletions", DELETIONS_A_DAY, DELETIONS_PER_ADDRESS);
@@ -586,8 +592,8 @@ export const createWorker = (newWord: () => string = captchaWord) => ({
 		await setUp(env.DB);
 		const now = Date.now();
 		await env.DB.batch([
-			// Yesterday's codes are of no more use, except to a device whose clock is well behind: if that
-			// one was here before midnight and comes back with the same code, it is counted once more.
+			// Yesterday's codes are of no more use, except to a device whose clock is well behind and which is
+			// open on both sides of midnight. It still sends the same code, and is counted again after each run.
 			env.DB.prepare("DELETE FROM here WHERE day < ?").bind(Math.floor(now / DAY)),
 			env.DB.prepare("DELETE FROM hits WHERE expires <= ?").bind(now),
 			env.DB.prepare("DELETE FROM tokens WHERE expires <= ?").bind(now),

@@ -131,7 +131,7 @@ describe("accounts", () => {
 			if (name !== "meta") left.push(...(await s.env.DB.prepare(`SELECT * FROM ${name}`).all()).results.map((r) => JSON.stringify(r)));
 		expect(left.filter((r) => /ada_lovelace|my-real-password/.test(r))).toEqual([]);
 		// Only what limits attempts per address, and the other name's two.
-		expect(left.map((r) => /"k":"([a-z-]+)/.exec(r)?.[1]).sort()).toEqual(["captcha", "items-from", "login", "login", "login", "login", "passwords", "signup", "tries", "used"]);
+		expect(left.map((r) => /"k":"([a-z-]+)/.exec(r)?.[1]).sort()).toEqual(["captcha", "items-from", "login", "login", "login", "login", "signup", "tries", "used"]);
 	});
 
 	it("works when the very first requests arrive together", async () => {
@@ -162,7 +162,28 @@ describe("accounts", () => {
 		}
 	}, 30_000);
 
-	it("limits password changes and deletions from one address, whatever the account", async () => {
+	it("lets nobody at the same address stand in the way of deleting an account", async () => {
+		const s = server();
+		const { token } = (await s.signup("ada")).data;
+		const others: string[] = [];
+		for (let n = 0; n < 12; n++) others.push((await s.signup(`user${n}`)).data.token);
+		for (const path of ["/password", "/delete"]) for (const other of others) for (let i = 0; i < 11; i++) await s.post(path, { auth: key(9), newAuth: key(1), newKey: "BB==" }, { token: other });
+		expect((await s.post("/password", { auth: key(1), newAuth: key(2), newKey: "BB==" }, { token })).data.error).toBe("slow_down");
+		// Guessing is still limited, for each account.
+		const codes: string[] = [];
+		for (let i = 0; i < 20; i++) codes.push((await s.post("/delete", { auth: key(9) }, { token: others[0] })).data.error);
+		expect(new Set(codes)).toEqual(new Set(["slow_down"]));
+		expect((await s.post("/delete", { auth: key(1) }, { token })).status).toBe(200);
+	});
+
+	it("keeps the day of a sign-up and of a log-in, not the time", async () => {
+		const s = server();
+		await s.signup("ada");
+		const { created, expires } = (await s.env.DB.prepare("SELECT created, expires FROM users JOIN tokens ON user_id = id").first<{ created: number; expires: number }>())!;
+		expect([created % 86_400_000, expires % 86_400_000]).toEqual([0, 0]);
+	});
+
+	it("limits password changes from one address, whatever the account", async () => {
 		const s = server();
 		const tokens: string[] = [];
 		for (let n = 0; n < 25; n++) tokens.push((await s.signup(`user${n}`, key(1), `3.3.3.${n}`)).data.token);
@@ -309,7 +330,8 @@ describe("sharing from one address", () => {
 			if (n % 100 === 0) await s.post("/stats", { id: person(id), stats });
 			return (await s.post("/stats/games", { id: person(id), add: games(questions) })).status;
 		};
-		for (let n = 0; n < 100; n++) expect(await send(1, 60, n)).toBe(200);
+		// As full as the app makes a request: 20 games, 4,000 questions.
+		for (let n = 0; n < 100; n++) expect(await send(1, 200, n), `request ${n}`).toBe(200);
 		let more = 0;
 		while (more < 200 && (await send(2, 1000, 100 + more)) === 200) more++;
 		expect(more).toBeLessThan(20);
@@ -407,6 +429,16 @@ describe("item store", () => {
 			if (n % 500 === 499) await s.env.DB.prepare("DELETE FROM hits WHERE k = (SELECT 'items|' || id FROM users WHERE username = 'ada')").run();
 			expect((await s.post("/sync", { since: 1e9, push: batch(n, "AAAA", 1) }, { token, ip: "2.2.2.2" })).status).toBe(200);
 		}
+	}, 30_000);
+
+	it("does not use up an account's day with requests that the address limit refuses, or the other way round", async () => {
+		const s = server();
+		const [a, b, c] = [(await s.signup("ada")).data.token, (await s.signup("bob")).data.token, (await s.signup("cyd")).data.token];
+		await flood(s, a, "AAAA");
+		for (let n = 0; n < 60; n++) expect((await s.post("/sync", { push: batch(n, "AAAA") }, { token: a })).data.error).toBe("enough_today");
+		expect((await flood(s, b, "AAAA")).sent).toBe(2000); // what is left of the address's 6,000
+		for (let n = 0; n < 60; n++) expect((await s.post("/sync", { push: batch(n, "AAAA") }, { token: c })).data.error).toBe("enough_today");
+		expect((await flood(s, c, "AAAA", "2.2.2.2")).sent).toBe(MAX_ITEMS_A_DAY);
 	}, 30_000);
 
 	it("starts afresh at midnight UTC, like Cloudflare's own limits, and lets deletions through before that", async () => {
