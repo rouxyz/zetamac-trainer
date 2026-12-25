@@ -90,7 +90,7 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - **No return key needed.** The number pad has none, and answers auto-submit when correct.
 - **No minus key.** The ± button (shown only when negative answers are possible) toggles the sign. It calls `preventDefault()` on `pointerdown`, so the field keeps focus and the keyboard stays open.
 - **Keeping focus.** Any tap on the game screen re-focuses the field inside that tap. `touchmove` is cancelled, and the body is `position: fixed` during play.
-- **Keyboard layout.** The game layer's height and top follow `visualViewport`, so the problem stays centred in the area above the keyboard.
+- **Keyboard layout.** The game layer's height and top follow `visualViewport`, so the problem stays centred in the area above the keyboard. iOS ignores the manifest's portrait setting, so there is a flatter layout for a phone on its side.
 - **No zoom.** The input font is at least 16 px.
 
 ## Accounts and syncing

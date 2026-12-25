@@ -133,6 +133,112 @@ test.describe("interruptions", () => {
 	});
 });
 
+test.describe("keyboard", () => {
+	/** iOS opens the keyboard only for a focus() made during the tap itself: record what each one on the answer box was part of. */
+	const watchFocus = (page: Page) =>
+		page.addInitScript(() => {
+			const { focus } = HTMLElement.prototype;
+			HTMLElement.prototype.focus = function (...args) {
+				if (this.matches(".g-input")) (window as any).during = window.event?.type ?? "no tap";
+				focus.apply(this, args);
+			};
+		});
+	async function opens(page: Page, tap: () => Promise<void>, event = "click"): Promise<void> {
+		await page.evaluate(() => void ((window as any).during = "nothing"));
+		await tap();
+		expect(await page.evaluate(() => (window as any).during)).toBe(event);
+		await expect(page.locator(".g-input")).toBeFocused();
+	}
+
+	test("every way into a game focuses the answer box inside the tap", async ({ page }) => {
+		await watchFocus(page);
+		await page.goto("/");
+		const end = page.getByRole("button", { name: "End game" });
+		const button = (name: string) => page.getByRole("button", { name }).first();
+		const done = () => button("Done").tap();
+
+		await opens(page, () => button("Start").tap());
+		await answer(page, 1);
+		await end.tap();
+		await opens(page, () => button("Play again").tap());
+		await answer(page, 1);
+		await end.tap();
+		await opens(page, () => page.locator("#overlay").getByRole("button", { name: "Start", exact: true }).tap()); // Suggested next
+		await end.tap();
+		await done();
+		await opens(page, () => page.locator("#app .card").getByRole("button", { name: "Start" }).tap()); // Next session
+		await end.tap();
+		await done();
+		await page.goto("/#/play");
+		for (const name of ["Start", "Benchmark", "Speed", "Accuracy", "Mixed"]) {
+			await opens(page, () => button(name).tap());
+			await end.tap();
+			await done();
+		}
+		await page.goto("/#/train");
+		await opens(page, () => button("Start session").tap());
+		await end.tap();
+		await done();
+		await page.goto("/#/train/focus");
+		await opens(page, () => button("All addition").tap());
+
+		// Closed with the keyboard's own Done key: a tap anywhere on the game brings it back, and nothing takes it away again.
+		await page.locator(".g-input").evaluate((el) => el.blur());
+		await opens(page, () => page.locator(".g-score").tap(), "pointerdown");
+		await page.waitForTimeout(400);
+		await expect(page.locator(".g-input")).toBeFocused();
+	});
+
+	test("putting the app away pauses the game, and one tap carries on where it was", async ({ page }) => {
+		const turn = (state: string) =>
+			page.evaluate((s) => {
+				Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+				document.dispatchEvent(new Event("visibilitychange"));
+			}, state);
+		await watchFocus(page);
+		await page.goto("/");
+		await start(page).tap();
+		await answer(page, 2);
+		const time = page.locator(".g-time");
+		await turn("hidden");
+		const before = await time.textContent();
+		await page.waitForTimeout(2500);
+		await turn("visible");
+		await expect(page.locator(".g-paused")).toBeVisible();
+		await expect(time).toHaveText(before!);
+		// The keyboard may still be up. What is typed before the game goes on is not part of an answer.
+		await page.keyboard.type("77");
+		await opens(page, () => page.locator(".g-paused").tap(), "pointerdown");
+		await expect(page.locator(".g-paused")).toBeHidden();
+		await expect(page.locator(".g-input")).toHaveValue("");
+		const seconds = async () => Number((await time.textContent())!.replace(/\D/g, ""));
+		expect(Number(before!.replace(/\D/g, "")) - (await seconds())).toBeLessThanOrEqual(1);
+		await expect.poll(seconds).toBeLessThan(Number(before!.replace(/\D/g, "")));
+		await answer(page, 1, 2);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("Saved (marked as interrupted)");
+		await expect(page.locator("#overlay")).toContainText(/0\s*With errors/);
+	});
+
+	for (const [name, width, height, visible] of [
+		["a small phone", 375, 553, 320],
+		["a phone on its side", 852, 340, 130],
+	] as const) {
+		test(`the game fits above the keyboard on ${name}`, async ({ page }) => {
+			await page.setViewportSize({ width, height });
+			await page.addInitScript((h) => Object.defineProperty(VisualViewport.prototype, "height", { get: () => h }), visible);
+			await page.goto("/");
+			await start(page).click();
+			await page.evaluate(() => visualViewport!.dispatchEvent(new Event("resize")));
+			for (const part of [".g-time", ".g-score", ".g-problem", ".g-input", ".g-hint", ".game-close"]) {
+				const box = (await page.locator(part).boundingBox())!;
+				expect(box.y, part).toBeGreaterThanOrEqual(0);
+				expect(box.y + box.height, part).toBeLessThanOrEqual(visible);
+			}
+		});
+	}
+});
+
 test.describe("older or restricted Safari", () => {
 	test("the app works on the oldest Safari the build is for, and a paused game hides its question there", async ({ page }) => {
 		// Everything the app uses that came after Safari 15.0: structuredClone and dialogs 15.4, AbortSignal.timeout 16, color-mix 16.2, CompressionStream 16.4.

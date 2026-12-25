@@ -266,6 +266,39 @@ body.playing .update-bar {
 	color: var(--fg2);
 }
 
+/* A phone on its side has about 130 px above the keyboard. */
+@media (min-aspect-ratio: 3/2) and (max-height: 450px) {
+	.game-head {
+		position: absolute;
+		inset: 0 0 auto;
+		padding: 12px calc(env(safe-area-inset-right) + 18px) 0 calc(env(safe-area-inset-left) + 18px);
+	}
+
+	.game-body {
+		padding-top: 0;
+	}
+
+	/* time and score side by side */
+	.game-stack {
+		display: grid;
+		grid-template-columns: auto auto;
+		column-gap: 24px;
+		justify-items: center;
+	}
+
+	.g-score {
+		margin-top: 0;
+	}
+
+	.g-problem,
+	.g-answer-row,
+	.g-pace,
+	.g-hint {
+		grid-column: 1 / -1;
+		margin-top: 6px;
+	}
+}
+
 /* ---------- App shell ---------- */
 
 #app {

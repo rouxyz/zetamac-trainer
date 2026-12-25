@@ -36,7 +36,7 @@ export function setFinishHandler(fn: (f: Finished) => void): void {
 	onFinish = fn;
 }
 
-let current: { game: Game; config: GameConfig; sampler: Sampler | null; raf: number; savedAt: number } | null = null;
+let current: { game: Game; config: GameConfig; sampler: Sampler | null; raf: number; savedAt: number; typed: string } | null = null;
 let wired = false;
 /** How often a running game saves its answers so far. */
 const DRAFT_EVERY = 5000;
@@ -132,7 +132,7 @@ export function startGame(config: GameConfig): void {
 		now: () => performance.now(),
 		wall: () => Date.now(),
 	});
-	current = { game, config, sampler, raf: 0, savedAt: -Infinity };
+	current = { game, config, sampler, raf: 0, savedAt: -Infinity, typed: "" };
 	game.start();
 	renderQuestion();
 	renderStatus(true);
@@ -225,6 +225,7 @@ function pause(): void {
 	const c = current;
 	if (!c || c.game.state !== "running") return;
 	c.game.pause();
+	c.typed = $<HTMLInputElement>(".g-input").value;
 	paceAnim?.pause();
 	cancelAnimationFrame(c.raf);
 	$(".g-paused").hidden = false;
@@ -237,7 +238,9 @@ function resume(): void {
 	$(".g-paused").hidden = true;
 	c.game.resume();
 	paceAnim?.play();
-	$<HTMLInputElement>(".g-input").focus({ preventScroll: true });
+	const input = $<HTMLInputElement>(".g-input");
+	input.value = c.typed; // the keyboard may have been up behind "Paused": what was typed there does not count
+	input.focus({ preventScroll: true });
 	loop();
 }
 
