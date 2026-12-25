@@ -53,8 +53,9 @@ describe("forecast check", () => {
 		expect(gap[i].now!.app.mid).toBeGreaterThan(checks[i].now!.app.mid + 5);
 	});
 
-	it("does not depend on the order of the file", () => {
+	it("does not depend on the order of the file, and counts a game once if it is there twice", () => {
 		expect(checkGames([...read.sessions].reverse(), [...read.questions].reverse(), 5)).toEqual(checks);
+		expect(checkGames([...read.sessions, ...read.sessions], [...read.questions, ...read.questions], 5)).toEqual(checks);
 	});
 
 	const fake = (n: number, score: (i: number) => number, recent: (i: number) => number | null = () => 40) =>
@@ -70,6 +71,14 @@ describe("forecast check", () => {
 		expect(l.versus!.recentError).toBeCloseTo(2.4, 9);
 	});
 
+	it("holds each range to what it is meant to cover", () => {
+		// Levels known exactly, games with a luck of 4 points: 80% land within 1.28 × 4, 90% within 1.645 × 4.
+		const xs = Array.from({ length: 200 }, (_, i) => ({ score: 40 + [0, 3, -3, 5.5, -5.5, 5.8, -5.8, 6.9, -6.9, 9][i % 10], group: i, guess: { app: { lo: 40, mid: 40, hi: 40 }, recent: null, luck: 4 } }));
+		expect(grade("x", xs, 0.8)!.insideLuck).toBeCloseTo(0.5, 9);
+		expect(grade("x", xs, 0.9)!.insideLuck).toBeCloseTo(0.9, 9);
+		expect(summarise(checks).map((l) => [l.label.trim(), l.covers])).toEqual([["You now, just before the game", 0.8], ["checkpoint games only", 0.8], ["Where you should be", 0.9], ["Forecast from 7 days before", 0.9], ["Forecast from 14 days before", 0.9]]);
+	});
+
 	it("draws a conclusion only from enough games, and only the one the numbers support", () => {
 		const said = (xs: Parameters<typeof grade>[1]) => conclude(grade("The forecast", xs)!, "days").join(" ");
 		expect(said(fake(6, () => 50))).toMatch(/too few games to say anything \(6 over 6 days/);
@@ -77,6 +86,7 @@ describe("forecast check", () => {
 		expect(said(fake(30, () => 50).map((x) => ({ ...x, group: x.group % 3 })))).toMatch(/too few games/);
 		expect(said(fake(20, (i) => 45 + wobble(i)))).toMatch(/too low: scores came out 5\.0 points above/);
 		expect(said(fake(20, (i) => 35 + wobble(i)))).toMatch(/too high: scores came out 5\.0 points below/);
+		expect(conclude(grade("Forecast from 7 days before", fake(20, (i) => 35 + wobble(i)))!, "weeks").join(" ")).toMatch(/too high.*practised less than planned/);
 		expect(said(fake(20, (i) => 40 + wobble(i)))).toMatch(/no clear lean.*not clearly closer or further off/);
 		expect(said(fake(20, (i) => 40 + wobble(i), () => 30))).toMatch(/was closer than your recent average, by 7\.6 points/);
 		expect(said(fake(20, (i) => 50 + wobble(i), () => 50))).toMatch(/simple average did better/);

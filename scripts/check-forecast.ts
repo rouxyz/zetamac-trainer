@@ -56,11 +56,14 @@ function luckOf(score: number, qs: readonly QuestionRecord[]): number {
 	return (Math.sqrt(score) * sd) / mean;
 }
 
+/** A file joined from several exports can hold a game twice. */
+const once = <T extends { id: string }>(xs: readonly T[]): T[] => [...new Map(xs.map((x) => [x.id, x])).values()];
+
 /** `sessions` and `questions` as in a backup, in any order. */
 export function checkGames(sessions: readonly SessionRecord[], questions: readonly QuestionRecord[], daysPerWeek: number): GameCheck[] {
-	const ss = [...sessions].sort((a, b) => a.endedAt - b.endedAt);
+	const ss = once(sessions).sort((a, b) => a.endedAt - b.endedAt);
 	const ended = new Map(ss.map((s) => [s.id, s.endedAt]));
-	const qs = [...questions].sort((a, b) => a.shownAt - b.shownAt || a.idx - b.idx);
+	const qs = once(questions).sort((a, b) => a.shownAt - b.shownAt || a.idx - b.idx);
 	const games = ss.filter(isStandardGame);
 
 	/** Everything known at `t`: only sessions that were over by then. */
@@ -135,6 +138,8 @@ export interface Line {
 	error: number;
 	/** Score minus forecast: above 0, the forecast was too low. */
 	bias: Estimate;
+	/** What the range is meant to hold: 80% of the likely levels for "you now", 90% of the likely curves for the rest. */
+	covers: 0.8 | 0.9;
 	/** Share of scores inside the range as shown, and inside it once a single game's luck is allowed for. */
 	inside: number;
 	insideLuck: number;
@@ -148,8 +153,9 @@ export interface Graded {
 	group: number;
 }
 
-export function grade(label: string, xs: readonly Graded[]): Line | null {
+export function grade(label: string, xs: readonly Graded[], covers: 0.8 | 0.9 = 0.8): Line | null {
 	if (xs.length === 0) return null;
+	const z = covers === 0.8 ? 1.28 : 1.645;
 	const n = xs.length;
 	const off = (x: Graded) => Math.abs(x.score - x.guess.app.mid);
 	const share = (f: (x: Graded) => boolean) => xs.filter(f).length / n;
@@ -161,11 +167,12 @@ export function grade(label: string, xs: readonly Graded[]): Line | null {
 		groups: new Set(xs.map((x) => x.group)).size,
 		error: xs.reduce((a, x) => a + off(x), 0) / n,
 		bias: clustered(xs.map((x) => ({ v: x.score - x.guess.app.mid, group: x.group }))),
+		covers,
 		// Scores are whole numbers, so half a point outside is still on the edge.
 		inside: share((x) => x.score >= x.guess.app.lo - 0.5 && x.score <= x.guess.app.hi + 0.5),
 		insideLuck: share(({ score, guess: g }) => {
 			const side = score < g.app.mid ? g.app.mid - g.app.lo : g.app.hi - g.app.mid;
-			return Math.abs(score - g.app.mid) <= Math.hypot(side, 1.28 * g.luck) + 0.5;
+			return Math.abs(score - g.app.mid) <= Math.hypot(side, z * g.luck) + 0.5;
 		}),
 		versus: both.length
 			? { games: both.length, groups: new Set(both.map((x) => x.group)).size, recentError: both.reduce((a, x) => a + offRecent(x), 0) / both.length, gap: clustered(both.map((x) => ({ v: off(x) - offRecent(x), group: x.group }))) }
@@ -175,17 +182,18 @@ export function grade(label: string, xs: readonly Graded[]): Line | null {
 
 const NOW = "You now, just before the game";
 const CHECKPOINTS = "  checkpoint games only";
+const AHEAD_LABEL = "Forecast from ";
 
 /** One line per kind of forecast. `person` groups by player instead of by day or week, for pooled made-up learners. */
 export function summarise(checks: readonly (GameCheck & { person?: number })[]): Line[] {
-	const pick = (label: string, get: (c: GameCheck) => Guess | null, group: (t: number) => number, keep: (c: GameCheck) => boolean = () => true) =>
-		grade(label, checks.flatMap((c) => (keep(c) && get(c) ? [{ score: c.score, guess: get(c)!, group: c.person ?? group(c.at) }] : [])));
+	const pick = (label: string, covers: 0.8 | 0.9, get: (c: GameCheck) => Guess | null, group: (t: number) => number, keep: (c: GameCheck) => boolean = () => true) =>
+		grade(label, checks.flatMap((c) => (keep(c) && get(c) ? [{ score: c.score, guess: get(c)!, group: c.person ?? group(c.at) }] : [])), covers);
 	return [
-		pick(NOW, (c) => c.now, startOfDay),
-		pick(CHECKPOINTS, (c) => c.now, startOfDay, (c) => c.checkpoint),
+		pick(NOW, 0.8, (c) => c.now, startOfDay),
+		pick(CHECKPOINTS, 0.8, (c) => c.now, startOfDay, (c) => c.checkpoint),
 		// These lean on the same earlier data for a week or more, so weeks are the groups.
-		pick("Where you should be", (c) => c.expected, startOfWeek),
-		...AHEAD.map((d) => pick(`Forecast from ${d} days before`, (c) => c.ahead.get(d) ?? null, startOfWeek)),
+		pick("Where you should be", 0.9, (c) => c.expected, startOfWeek),
+		...AHEAD.map((d) => pick(`${AHEAD_LABEL}${d} days before`, 0.9, (c) => c.ahead.get(d) ?? null, startOfWeek)),
 	].filter((x) => x !== null);
 }
 
@@ -200,7 +208,7 @@ export function conclude(l: Line, unit: string): string[] {
 	const out: string[] = [];
 	const { mean, lo, hi } = l.bias;
 	if (lo > 0) out.push(`${what} was too low: scores came out ${mean.toFixed(1)} points above it on average (between ${lo.toFixed(1)} and ${hi.toFixed(1)}).`);
-	else if (hi < 0) out.push(`${what} was too high: scores came out ${(-mean).toFixed(1)} points below it on average (between ${(-hi).toFixed(1)} and ${(-lo).toFixed(1)}).`);
+	else if (hi < 0) out.push(`${what} was too high: scores came out ${(-mean).toFixed(1)} points below it on average (between ${(-hi).toFixed(1)} and ${(-lo).toFixed(1)}).${l.label.startsWith(AHEAD_LABEL) ? " That can also mean you practised less than planned: it assumes every planned day." : " About a point below is normal, whatever kind of practice it was."}`);
 	else out.push(`${what} shows no clear lean: scores minus forecast average ${signed(mean)}, and could be anywhere from ${signed(lo)} to ${signed(hi)}.`);
 	if (l.label === CHECKPOINTS) return out;
 	const v = l.versus;
@@ -229,10 +237,11 @@ export function report(checks: readonly (GameCheck & { person?: number })[], opt
 		out.push(`None of the ${checks.length} plain Normal 120 s games has a forecast to compare with: the app needs ${MIN_ANSWERS} timed answers first. Nothing can be said yet.`);
 		return out.join("\n");
 	}
-	out.push(`${"".padEnd(32)}Games  Average  Score minus  Inside the   …allowing for   Recent average's`, `${"".padEnd(32)}       error    forecast     range shown  one game's luck  error, same games`);
+	const row = (cells: string[]) => cells.map((c, i) => c.padEnd([32, 7, 9, 13, 13, 17, 11, 0][i])).join("");
+	out.push(row(["", "Games", "Average", "Score minus", "Inside the", "…allowing for", "…should", "Recent average's"]), row(["", "", "error", "forecast", "range shown", "one game's luck", "be about", "error, same games"]));
 	for (const l of lines)
-		out.push(`${l.label.padEnd(32)}${String(l.games).padStart(5)}  ${l.error.toFixed(1).padEnd(7)}  ${signed(l.bias.mean).padEnd(11)}  ${`${Math.round(100 * l.inside)}%`.padEnd(11)}  ${`${Math.round(100 * l.insideLuck)}%`.padEnd(15)}  ${l.versus ? `${l.versus.recentError.toFixed(1)}${l.versus.games < l.games ? ` (${l.versus.games} games)` : ""}` : "–"}`);
-	out.push("", "The app's ranges are about your level, not one game, and one game lands several points either side", "of it. So the last-but-one column is the fair test: it should be near 80%.", "");
+		out.push(row([l.label, String(l.games), l.error.toFixed(1), signed(l.bias.mean), `${Math.round(100 * l.inside)}%`, `${Math.round(100 * l.insideLuck)}%`, `${100 * l.covers}%`, l.versus ? `${l.versus.recentError.toFixed(1)}${l.versus.games < l.games ? ` (${l.versus.games} games)` : ""}` : "–"]));
+	out.push("", "The app's ranges are about your level, and a single game lands several points either side of that. So compare", "“allowing for one game's luck” with “should be about”. The Progress page itself promises about 80% for the", "shaded forecast. None of this says whether the coach helped: there is no plain play to compare with.", "");
 	for (const l of lines) out.push(...conclude(l, opts.unit ?? (/^(Where|Forecast)/.test(l.label) ? "weeks" : "days")).map((s) => `• ${s}`));
 	return out.join("\n");
 }
@@ -272,7 +281,7 @@ export async function main(args: string[]): Promise<number> {
 	const planned = (r.settings.settings as { daysPerWeek?: unknown } | undefined)?.daysPerWeek;
 	const daysPerWeek = typeof planned === "number" && planned >= 1 && planned <= 7 ? planned : 5;
 	const checks = checkGames(r.sessions, r.questions, daysPerWeek);
-	console.log(`${r.sessions.length} sessions, ${r.questions.length} answers, ${checks.length} finished plain Normal 120 s games. Forecasts assume ${daysPerWeek} practice days a week,\nwhich is the setting now; an earlier setting is not in the file.\n`);
+	console.log(`${once(r.sessions).length} sessions, ${once(r.questions).length} answers, ${checks.length} finished plain Normal 120 s games. Forecasts assume ${daysPerWeek} practice days a week,\nwhich is the setting now; an earlier setting is not in the file.\n`);
 	if (checks.length === 0) {
 		console.log("There is no plain Normal 120 s game to compare a forecast with. Play one from the home screen, or a Checkpoint from the coach.");
 		return 0;
