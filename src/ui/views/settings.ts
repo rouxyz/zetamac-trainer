@@ -2,10 +2,10 @@
 // storage status and install instructions.
 
 import { accountsAvailable, forgetAccount, status } from "../../account/account";
-import { allQuestions, allSessions, bulkPut, clearAll, clearHistory, kvAll } from "../../data/db";
+import { allQuestions, allSessions, clearAll, clearHistory, kvAll } from "../../data/db";
 import { makeBackup, parseBackup } from "../../data/backup";
 import { chips, h, mount, toast } from "../dom";
-import { APP_VERSION, type Challenge, DEFAULT_SETTINGS, invalidate, IS_BETA, loadSettings, saveSettings, store, type Theme } from "../store";
+import { APP_VERSION, type Challenge, DEFAULT_SETTINGS, importBackup, invalidate, IS_BETA, loadSettings, saveSettings, store, type Theme } from "../store";
 import { installSection } from "../install";
 import { accountLine } from "./account";
 import { countingChanged } from "../../account/count";
@@ -17,6 +17,7 @@ const link = (text: string, href: string) => h("a", { href, target: "_blank", re
 
 export function renderSettings(root: HTMLElement): void {
 	const st = store.settings;
+	const counted = st.countMe; // as shown: a sync can change `st` while this page is open
 	const redraw = () => renderSettings(root);
 	const set = async (fn: () => void) => {
 		fn();
@@ -123,8 +124,8 @@ export function renderSettings(root: HTMLElement): void {
 			? h(
 					"p",
 					{ class: "small muted" },
-					st.countMe ? "Zetadrill counts how many people use it, without knowing who they are. " : "You are left out of the count of how many people use Zetadrill. ",
-					h("button", { class: "link", type: "button", onclick: () => void set(() => (st.countMe = !st.countMe)).then(countingChanged) }, st.countMe ? "Leave me out" : "Count me again"),
+					counted ? "Zetadrill counts how many people use it, without knowing who they are. " : "You are left out of the count of how many people use Zetadrill. ",
+					h("button", { class: "link", type: "button", onclick: () => void set(() => (st.countMe = !counted)).then(countingChanged) }, counted ? "Leave me out" : "Count me again"),
 				)
 			: null,
 		h("button", { class: "btn small", type: "button", onclick: () => void checkForUpdate(true) }, "Check for update"),
@@ -190,17 +191,8 @@ function importButton(replace: boolean, redraw: () => void): HTMLElement {
 			? `Replace ALL current data${status() ? ", in your account and on all your devices," : ""} with ${r.sessions.length} sessions from this backup?`
 			: `Merge ${r.sessions.length} sessions from this backup into your data? Sessions already present are kept once.`;
 		if (!confirm(msg)) return;
-		await bulkPut(r.sessions, r.questions, replace ? r.settings : null, replace);
-		invalidate();
-		store.plan = null;
-		if (replace) {
-			const { shareStats, shareFull, shareId, countMe } = store.settings;
-			await loadSettings();
-			// Not in the file, so keep this device's own choice.
-			Object.assign(store.settings, { shareStats, shareFull, shareId, countMe });
-			await saveSettings();
-			redraw(); // this page still shows, and would edit, the settings from before
-		}
+		await importBackup(r, replace);
+		if (replace) redraw(); // this page still shows, and would edit, the settings from before
 		toast(`Imported ${r.sessions.length} sessions`);
 	});
 	return h(

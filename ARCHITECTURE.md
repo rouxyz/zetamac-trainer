@@ -95,7 +95,7 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 **Keys.** The device stretches the password (PBKDF2, 600,000 rounds, salted with the username) and splits the result into two unrelated keys. One is sent as proof of log-in, and the server stores only a salted hash of it. The other never leaves the device: it unlocks a random data key, which encrypts the games. Changing the password re-locks the data key, so nothing has to be uploaded again. A forgotten password cannot be recovered.
 
-**What is synced.** Each game with its questions is one item, compressed and encrypted (AES-GCM, bound to its id). Settings are one more item, newest wins; the theme stays with the device. Ratings, forecasts and goals are not synced because every device rebuilds them from the games.
+**What is synced.** Each game with its questions is one item, compressed and encrypted (AES-GCM, bound to its id). Settings are one more item, newest wins; the theme stays with the device. A change is always stamped later than the settings it replaces, so a device whose clock is behind is not ignored. Ratings, forecasts and goals are not synced because every device rebuilds them from the games.
 
 **Algorithm (`sync.ts`).** The server numbers items per account as they arrive. A device asks for everything after the last number it saw, then sends what the server lacks. Rules that keep games safe:
 - Games are stored before they are noted as synced, so a crash can only cause a repeat, never a loss.

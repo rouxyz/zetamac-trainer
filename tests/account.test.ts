@@ -213,3 +213,54 @@ describe("changing the password", () => {
 		expect(await c.rows("SELECT COUNT(*) FROM tokens")).toBe(2); // the two devices
 	});
 });
+
+describe("settings that follow the account", () => {
+	it("reach the other devices when the device's clock is behind theirs", async () => {
+		const c = cloud();
+		const fast = await device(c);
+		await fast.signUp("ada", PASSWORD);
+		const slow = await device(c);
+		await slow.logIn("ada", PASSWORD);
+		vi.useFakeTimers({ toFake: ["Date"] });
+		const now = Date.now();
+		vi.setSystemTime(now + 60_000);
+		fast.store.settings.daysPerWeek = 3;
+		await fast.saveSettings();
+		await fast.syncNow();
+		vi.setSystemTime(now + 20_000); // later, by a clock that is a minute slower
+		await slow.syncNow();
+		expect(slow.store.settings.daysPerWeek).toBe(3);
+		Object.assign(slow.store.settings, { daysPerWeek: 6, countMe: false });
+		await slow.saveSettings();
+		await slow.syncNow();
+		await fast.syncNow();
+		expect(fast.store.settings).toMatchObject({ daysPerWeek: 6, countMe: false });
+	});
+
+	it("can still be changed on a page that was open when newer ones arrived", async () => {
+		const c = cloud();
+		const a = await device(c);
+		await a.signUp("ada", PASSWORD);
+		const b = await device(c);
+		await b.logIn("ada", PASSWORD);
+		const page = b.store.settings; // the Settings page holds on to this until it is drawn again
+		a.store.settings.daysPerWeek = 3;
+		await a.saveSettings();
+		await a.syncNow();
+		await b.syncNow();
+		page.countMe = false; // "Leave me out"
+		await b.saveSettings();
+		expect(await b.kvGet("settings")).toMatchObject({ countMe: false, daysPerWeek: 3 });
+	});
+
+	it("include those restored from a backup file", async () => {
+		const c = cloud();
+		const a = await device(c);
+		await a.signUp("ada", PASSWORD);
+		await a.importBackup({ sessions: [], questions: [], settings: { settings: { daysPerWeek: 2 } } }, true);
+		await a.syncNow();
+		const b = await device(c);
+		await b.logIn("ada", PASSWORD);
+		expect(b.store.settings.daysPerWeek).toBe(2);
+	});
+});

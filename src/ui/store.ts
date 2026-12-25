@@ -4,7 +4,7 @@
 
 import { NORMAL } from "../core/generate";
 import type { GameSettings, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
-import { allQuestions, allSessions, kvGet, kvSet } from "../data/db";
+import { allQuestions, allSessions, bulkPut, kvGet, kvSet } from "../data/db";
 import { buildCoach, type Coach, recommend } from "../engine/coach";
 import { buildProfile, detectFatigue, type Profile } from "../engine/profile";
 
@@ -83,14 +83,29 @@ export async function loadSettings(): Promise<void> {
 	applyTheme();
 }
 
-export async function saveSettings(): Promise<void> {
+/** `changed`: they differ from the account's even if nothing changed since they were loaded. */
+export async function saveSettings(changed = false): Promise<void> {
 	applyTheme();
 	await kvSet("settings", store.settings);
 	const now = JSON.stringify(sharedSettings());
-	if (now === lastShared) return;
+	if (now === lastShared && !changed) return;
 	lastShared = now;
-	await kvSet("settingsAt", Date.now());
+	// The newest settings win, so this has to be later than what it replaces, even if that came from a
+	// device whose clock is ahead of this one's.
+	await kvSet("settingsAt", Math.max(Date.now(), ((await kvGet<number>("settingsAt")) ?? 0) + 1));
 	localChange();
+}
+
+/** Add the games in a backup file (src/data/backup.ts), or replace everything with what is in it. */
+export async function importBackup(file: { sessions: SessionRecord[]; questions: QuestionRecord[]; settings: Record<string, unknown> }, replace: boolean): Promise<void> {
+	await bulkPut(file.sessions, file.questions, replace ? file.settings : null, replace);
+	invalidate();
+	if (!replace) return;
+	const { shareStats, shareFull, shareId, countMe } = store.settings;
+	await loadSettings();
+	// Not in the file, so keep this device's own choice.
+	Object.assign(store.settings, { shareStats, shareFull, shareId, countMe });
+	await saveSettings(true);
 }
 
 /** Settings that follow an account. The theme stays with the device. */
@@ -102,11 +117,11 @@ let lastShared = "";
 
 /** Take settings from another device: known names of the right type only. */
 export async function adoptSettings(values: Record<string, unknown>, at: number): Promise<void> {
-	const next = { ...store.settings } as Record<string, unknown>;
+	// Changed in place: a page that is open edits this very object.
+	const next = store.settings as unknown as Record<string, unknown>;
 	for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
 		if (k !== "theme" && k in values && (typeof values[k] === typeof v || k === "presetId")) next[k] = values[k];
 	}
-	store.settings = next as unknown as AppSettings;
 	lastShared = JSON.stringify(sharedSettings());
 	await kvSet("settings", store.settings);
 	await kvSet("settingsAt", at);
