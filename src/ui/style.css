@@ -450,6 +450,43 @@ a.btn {
 	font-size: 14px;
 }
 
+/* First games (src/ui/firstGames.ts) */
+.lead {
+	margin: 0 0 4px;
+	font-size: 28px;
+	font-weight: 600;
+	line-height: 1.15;
+	letter-spacing: -0.4px;
+}
+
+.score-line {
+	min-height: 22px;
+	margin: 12px 0 0;
+	font-size: 15px;
+}
+
+.stack-buttons p + .btn {
+	margin-top: 4px;
+}
+
+.stack-buttons .btn + .btn {
+	margin-top: 10px;
+}
+
+.meter {
+	height: 6px;
+	margin: 2px 0 10px;
+	border-radius: 3px;
+	background: var(--surface2);
+	overflow: hidden;
+}
+
+.meter > div {
+	height: 100%;
+	border-radius: 3px;
+	background: var(--accent);
+}
+
 .link {
 	background: none;
 	border: 0;
@@ -688,6 +725,10 @@ td:first-child {
 	border-radius: 12px;
 	padding: 14px;
 	margin: 0 0 12px;
+}
+
+.card > p:last-child {
+	margin-bottom: 0;
 }
 
 /* Account forms */

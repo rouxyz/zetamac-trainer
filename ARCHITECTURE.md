@@ -37,6 +37,7 @@ src/
   ui/
     play.ts              binds Game to the game layer: input, focus, timer, visibility, saving
     results.ts           end-of-game screen and report
+    firstGames.ts        what home and results show until the coach has enough answers
     store.ts             settings + cached history/profile, invalidated on every write
     charts.ts            SVG line/bar/scatter and the trajectory chart, with tooltips and table views
     sheet.ts             panels that come up by themselves: when, how often, one at a time
@@ -84,6 +85,14 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 - **Two windows.** Each running game has a draft of its own. A window that opens cannot tell whether a draft's game is still on in another tab, so it recovers it either way: that tab may be killed later. The recovered part gets an id of its own (`<game id>-<answers>`), and is deleted in the transaction that saves the whole game. A saved game therefore never changes under its id, which syncing relies on.
 - **Saving.** When a game ends, it is saved with up to 3 retries. The results screen appears immediately and reports whether the save succeeded.
 
+## The first games
+
+People arriving from a link in another app decide within seconds, so `ui/firstGames.ts` changes the home and results screens until the coach is ready. `docs/first-visit/` has the reasons, with screenshots from before and after.
+
+- **A short game first.** Until any game longer than 30 seconds has been finished, home offers "Play for 30 seconds" above the full game. It is an ordinary standard game with the current rules and a shorter clock, so it has its own label, never mixes with 120-second scores and never counts as a checkpoint. Its answers count towards the coach like any others.
+- **Until the coach has enough answers** (`needsCalibration`), home shows how far off it is instead of the calibration plan, and problems from the problem book once they are due. The results say how the score compares, show the misses and slowest answers that have a quicker first step, and offer smaller numbers to someone who is stuck. After that both screens are the usual ones.
+- **Blocked storage.** If IndexedDB cannot be opened, home says that games will not be kept and still lets people play.
+
 ## iOS input design
 
 The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iPhone shows its own number pad, exactly like the reference screenshot.
@@ -122,7 +131,7 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - *Choice.* Backup files leave the choice out, and the next person to log in on a device starts with it off. People who chose averages before "everything" existed stay on averages.
 - *Reading it.* `SELECT data FROM stats` and `SELECT k, data FROM shared_games`. A game's `q` holds one array per question: operation (0 add, 1 subtract, 2 multiply, 3 divide), a, b, ms, ms to first key, flags (1 solved, 2 timing reliable), pace target, then wrong entries; -1 means none. Order a person's games by `d`, then `n`.
 
-*Asking.* `ui/sharing.ts` brings the question up once two games are saved, after the Home Screen guide if both are due. Any answer is final. Closing it without one brings it back once, a week later (`localStorage`, `zd-share`).
+*Asking.* `ui/sharing.ts` brings the question up once two games are saved, or on a later visit if the Home Screen guide has already come up on this one (see Sheets below). Any answer is final. Closing it without one brings it back once, a week later (`localStorage`, `zd-share`).
 
 **Counting players (`account/count.ts`).** While the app is on screen it posts `/here` on opening and every 4 minutes, and `gone` when it is closed or put away, which takes it out of "here now" at once. That goes as a beacon. When the page itself is going away the service worker sends it too, because Chrome then drops the page's own. It sends the UTC day number, a random code made fresh each day, and `gap`: days since this device was last counted, at most 30, or null if it never was. The server keeps the codes until soon after the day has ended, at most two days (`here`; a daily run deletes them even if nobody opens the app), and otherwise only numbers of devices per day and gap (`days`).
 
@@ -144,7 +153,9 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 **Precaching.** At build time `vite.config.ts` lists every emitted file plus the icons and manifest. It writes them into `sw.js`, with a version derived from a content hash.
 
-**Home Screen guide.** `ui/install.ts` picks the steps from the browser's user agent and brings them up on the home page, for phones only: once, once more a week after "Not now", and never over a game or in the installed app. It remembers this in `localStorage` (`zd-install`, see `ui/sheet.ts`). Where the browser offers one-tap installing (`beforeinstallprompt`, Android), a button replaces the steps.
+**Home Screen guide.** `ui/install.ts` picks the steps from the browser's user agent and brings them up on the home page, for phones only: once, once more a week after "Not now", and never in the installed app. Inside another app, the results of the first games link to it as well, because people who leave from there would never see it and come back to nothing. It remembers this in `localStorage` (`zd-install`, see `ui/sheet.ts`). Where the browser offers one-tap installing (`beforeinstallprompt`, Android), a button replaces the steps.
+
+**Sheets.** The guide and the question about sharing are panels that come up by themselves (`ui/sheet.ts`). They wait until a game has been played since the app was opened, so nothing stands between arriving and playing. Only one comes up per visit, and never over a game or its results.
 
 **Install.** The worker precaches everything. When activated, it deletes old `zetadrill-*` caches.
 

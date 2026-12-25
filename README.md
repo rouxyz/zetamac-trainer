@@ -21,6 +21,7 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 - Presets: Normal, Easy, Hard, Times tables, Add & subtract, With negatives.
 - Full custom ranges and operations.
 - Durations of 30, 60, 120 or 180 s, or any custom length.
+- New here: a 30-second game is offered first, next to the full one, until you have finished a longer game.
 
 **Progress:**
 - Where you are now, where your practice should have put you, and where you are heading, on one chart.
@@ -48,10 +49,10 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 
 ## Add to the Home Screen
 
-On a phone, the app brings up a short guide with the steps for the browser you are in. Settings → Add to Home Screen always has it too.
+On a phone, once you have played a game, the app brings up a short guide with the steps for the browser you are in. Settings → Add to Home Screen always has it too.
 
 - **Android:** tap **⋮** → **Add to Home screen** → **Install** in Chrome. When the browser allows it, the guide has a button that does it in one tap.
-- **Inside another app** (X, Instagram, TikTok and so on) the guide explains how to open the page in the real browser first.
+- **Inside another app** (X, Instagram, TikTok and so on) the guide explains how to open the page in the real browser first. That browser starts empty: to bring your games, make an account and log in there.
 
 ### iPhone
 

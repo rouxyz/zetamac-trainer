@@ -32,6 +32,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | `server.test.ts` | **Account server** over SQLite: unique names, right and wrong passwords, one try per captcha, guessing limits (also for one IPv6 connection with many addresses), what one account or address can use of the free plan, deletions that go through when nothing else does, counters that tie nothing shared to a log-in, password change, deletion without a trace, separate accounts, paging, malformed uploads, other sites. |
 | | **Counting players:** once a day each even if an answer is lost, daily, weekly and monthly numbers that match the truth over 75 simulated days, no trace of a device after two days, whatever its clock says and even if nobody opens the app, and limits. |
 | `share.test.ts` | **Sharing:** averages and whole games contain only the documented fields, every kind of game the app can make is accepted by the server unchanged, and a backup file cannot switch sharing on. |
+| `firstGames.test.ts` | **First games:** when the short game is offered, when the usual screens take over, how a score is compared, and which problems are picked for a second look. |
 | `install.test.ts` | The **Home Screen guide** picks the right steps for 17 kinds of browser. |
 | `sync.test.ts` | **Encryption** and **syncing** between simulated devices and the real server code, including lost storage, lost answers, crashes, games from a newer version of the app, very long games, a first upload over the day's limit, a game imported at every single moment of a sync, and hundreds of random steps. |
 | `account.test.ts` | **A whole device** (`tests/device.ts`: the app's own storage, settings, account and sharing code against the real server code) when things go wrong half way: the app closed at a bad moment, lost answers, two tabs, offline, clocks that disagree, updating from version 1.7.2. |
@@ -53,9 +54,10 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - a coach session: pace bar, first step after a miss, the miss coming back, and the report;
 - standard games showing none of that help;
 - sharing: nothing sent while off, the exact content shown, no log-in, ids or dates attached, once a day, deleted when choosing less, and switching off on one device reaches another that was offline;
-- being asked about sharing: only after the second game, never over a game or its results, after the Home Screen guide, final once answered, and nothing sent before that;
+- being asked about sharing: only after the second game, never over a game or its results, not on the same visit as the Home Screen guide, final once answered, and nothing sent before that;
 - counting players: exactly what is sent, a new number each day, leaving and coming back as the same visitor, and "Leave me out" stopping it;
-- the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app.
+- the Home Screen guide: when it comes up and when it does not, the Android one-tap button, and opening the page inside another app;
+- the first visit (`first-visit.spec.ts`): one tap to a 30-second game with nothing in the way, the first results, the next day, being offered smaller numbers, a short screen inside another app, and a browser that blocks storage.
 
 `e2e/ios.spec.ts` brings about what tends to go wrong on an iPhone, and runs in both browsers too:
 - **updates:** a new version is offered and loads with one tap, also when a second one arrives first; never on a first visit, never over a game;
@@ -74,7 +76,7 @@ Most important first. Do 1 to 9 in the Home Screen app, and 1 to 4 in a Safari t
 
 **Could make it unplayable, or lose games:**
 
-- [ ] **1. The keyboard opens by itself.** Tap Start on Home. The number pad opens at once with the cursor in the Answer box, without a second tap. Do the same with Play again on the results, and with Train → Start session.
+- [ ] **1. The keyboard opens by itself.** On a first visit tap "Play for 30 seconds", later Start on Home. The number pad opens at once with the cursor in the Answer box, without a second tap. Do the same with Play again on the results, and with Train → Start session.
 - [ ] **2. Leaving and coming back.** Answer five questions, note the time, switch to another app for 10 seconds, and return. It says Paused and the time has not moved. One tap brings back the game *and the keyboard*, and the next answer counts. Repeat with the phone locked for a minute instead.
 - [ ] **3. Getting the keyboard back.** During a game, close the keyboard with the key above it. Tap an empty part of the screen: the keyboard opens again and stays open.
 - [ ] **4. Swiping the app away.** Play for about 20 seconds, open the app switcher and swipe the app away at once. Relaunch: "Recovered answers from an unfinished game" appears, and History has the game marked "interrupted" with all the answers except, at most, one given in the last second.
@@ -95,10 +97,17 @@ Most important first. Do 1 to 9 in the Home Screen app, and 1 to 4 in a Safari t
 
 **Home Screen, account and display:**
 
-- [ ] **15. Adding it to the Home Screen.** In a fresh Safari tab the guide comes up, and its button names match what Safari shows. Follow it: the icon and name are right, and the app opens full-screen with a black status bar.
+- [ ] **15. Adding it to the Home Screen.** In a fresh Safari tab, play a game and tap Done: the guide comes up, and its button names match what Safari shows. Follow it: the icon and name are right, and the app opens full-screen with a black status bar.
 - [ ] **16. Account.** The phone offers to save the new password, and fills it in at log-in. A game played on the phone appears on another device and the other way round, also one played in Airplane mode, after reconnecting.
 - [ ] **17. An older iPhone,** if you can borrow one on iOS 15 or 16: the app opens, and a game can be played and saved.
 - [ ] **18. Themes.** Light and Dark are both readable. Hold a finger on a chart: it shows the value while you hold.
+
+**First visit from another app** (send yourself the link in TikTok, Instagram and X, on an iPhone and on Android):
+- [ ] Both buttons that start a game are visible without scrolling, and one tap opens the number pad with the question and the answer box above it.
+- [ ] A tap meant for the number pad as time runs out does not press "Play again".
+- [ ] After the game, "Open Zetadrill in Safari/Chrome instead" is visible, the steps match that app's menu, and "Copy link" works.
+- [ ] Close the app completely and open the link there again the next day: note whether the games are still there.
+- [ ] Android: note what the back button does during a game and on the results.
 
 ## By hand: does the coach help, and is the forecast right?
 

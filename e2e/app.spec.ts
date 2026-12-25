@@ -691,6 +691,8 @@ test.describe("asking about sharing", () => {
 
 		await page.evaluate((t) => localStorage.setItem("zd-share", String(t)), Date.now() - 8 * 86_400_000);
 		await page.reload();
+		await play(page);
+		await finish(page);
 		await sheet(page).getByRole("button", { name: "Share averages only" }).click();
 		await expect(page.locator("#toast")).toContainText("Thank you");
 		expect(await saved(page)).toBe("done");
@@ -701,12 +703,18 @@ test.describe("asking about sharing", () => {
 
 	test("waits its turn behind the Home Screen guide, and leaves people who already share alone", async ({ browser }, info) => {
 		const { page } = await newcomer(browser, info.project.use, true);
+		await play(page);
+		await finish(page);
 		await expect(sheet(page)).toContainText("Home Screen");
 		await sheet(page).getByRole("button", { name: "Got it" }).click();
-		for (let i = 0; i < 2; i++) {
-			await play(page);
-			await finish(page);
-		}
+		// One a visit: the second game does not bring up another.
+		await play(page);
+		await finish(page);
+		await page.waitForTimeout(1200);
+		await expect(sheet(page)).toHaveCount(0);
+		await page.reload();
+		await play(page);
+		await finish(page);
 		await expect(sheet(page)).toContainText(asked);
 		await sheet(page).getByRole("button", { name: "Share everything" }).click();
 		await expect(page.locator("#toast")).toContainText("Thank you");
@@ -801,6 +809,14 @@ test.describe("Add to Home Screen tutorial", () => {
 	const fresh = { storageState: { cookies: [], origins: [] } };
 	const sheet = (page: Page) => page.getByRole("dialog");
 	const saved = (page: Page) => page.evaluate(() => localStorage.getItem("zd-install"));
+	/** It waits until a game has been played. */
+	const play = async (page: Page) => {
+		await page.getByRole("button", { name: "Start" }).first().click();
+		await answer(page, 1);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("Saved");
+		await page.getByRole("button", { name: "Done" }).click();
+	};
 
 	test("comes up on an iPhone, never over a game, once more a week later, and then stays away", async ({ browser }, info) => {
 		const page = await (await browser.newContext({ ...info.project.use, ...fresh })).newPage();
@@ -825,6 +841,7 @@ test.describe("Add to Home Screen tutorial", () => {
 
 		await page.evaluate((t) => localStorage.setItem("zd-install", String(t)), Date.now() - 8 * DAY);
 		await page.reload();
+		await play(page);
 		await sheet(page).getByRole("button", { name: "Not now" }).click();
 		await expect.poll(() => saved(page)).toBe("done");
 		// Still there when wanted.
@@ -837,6 +854,7 @@ test.describe("Add to Home Screen tutorial", () => {
 		const { defaultBrowserType: _, ...pixel } = devices["Pixel 7"];
 		const page = await (await browser.newContext({ ...pixel, ...fresh, baseURL: APP })).newPage();
 		await page.goto("/");
+		await play(page);
 		await expect(sheet(page)).toContainText("Install and create shortcut");
 		await expect(sheet(page)).not.toContainText("separate");
 		await page.evaluate(() => {
@@ -852,6 +870,7 @@ test.describe("Add to Home Screen tutorial", () => {
 		// Added from the browser's own menu while the steps are open.
 		await page.evaluate(() => localStorage.removeItem("zd-install"));
 		await page.reload();
+		await play(page);
 		await expect(sheet(page)).toBeVisible();
 		await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
 		await expect(sheet(page)).toHaveCount(0);
@@ -864,6 +883,7 @@ test.describe("Add to Home Screen tutorial", () => {
 			const page = await (await browser.newContext({ ...info.project.use, ...fresh, ...o })).newPage();
 			if (installed) await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
 			await page.goto("/");
+			await play(page);
 			return page;
 		};
 		const [inApp, computer, app] = await Promise.all([
