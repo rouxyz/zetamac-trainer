@@ -425,6 +425,22 @@ describe("updating from version 1.7.2", () => {
 		expect(await d.games()).toEqual(here);
 	});
 
+	it("does not take games for synced that only an earlier account of the same name had", async () => {
+		const c = cloud();
+		const { disk, here, again } = await before(c);
+		const d = await device(c, disk);
+		const a = (await d.kvGet<{ sync: { cursor: number; known: string[]; settingsAt: number } }>("account"))!;
+		// The account was deleted and made again on another device. 1.7.2 then carried on from its old place after logging in.
+		await c.env.DB.prepare("DELETE FROM items").run();
+		await c.env.DB.prepare("UPDATE users SET seq = 0, bytes = 0").run();
+		expect(a.sync.known).toEqual(expect.arrayContaining(again));
+		await d.syncNow();
+		expect(await c.rows("SELECT COUNT(*) FROM items WHERE blob IS NOT NULL AND id <> 'settings'")).toBe(here.length);
+		await d.logOut(true);
+		await d.logIn("ada", PASSWORD);
+		expect(await d.games()).toEqual(here);
+	});
+
 	it("keeps them on the device if the server is still the old one", async () => {
 		const c = olderCloud();
 		const { disk, here, again } = await before(c);

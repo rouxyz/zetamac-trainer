@@ -122,6 +122,9 @@ export async function sync(state: SyncState, key: CryptoKey, token: string, loca
 	}
 	if (unread !== null && unread !== app) {
 		unread = null;
+		// Version 1.7.2 noted games as known that the server had ignored, or that only an earlier account
+		// of the same name had. The server says again which ones it has.
+		known = new Set();
 		asked = new Set();
 		cursor = 0;
 	}
