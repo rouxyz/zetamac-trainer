@@ -116,6 +116,21 @@ describe("accounts", () => {
 		expect((await s.signup("ada")).status).toBe(200);
 	});
 
+	it("leaves no trace of a deleted account, and never keeps what is typed as a username", async () => {
+		const s = server();
+		const { token } = (await s.signup("ada_lovelace")).data;
+		await s.post("/sync", { push: [{ id: "g", blob: "AAAA" }] }, { token });
+		await s.post("/login", { username: "ada_lovelace", auth: key(1) });
+		await s.post("/login", { username: "my-real-password", auth: key(1) }, { ip: "2.2.2.2" });
+		await s.post("/delete", { auth: key(1) }, { token });
+		const left: string[] = [];
+		for (const { name } of (await s.env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results)
+			if (name !== "meta") left.push(...(await s.env.DB.prepare(`SELECT * FROM ${name}`).all()).results.map((r) => JSON.stringify(r)));
+		expect(left.filter((r) => /ada_lovelace|my-real-password/.test(r))).toEqual([]);
+		// Only what limits attempts per address: sign-up, captcha, log-in, and the other name's two.
+		expect(left.map((r) => /"k":"([a-z]+)/.exec(r)?.[1]).sort()).toEqual(["captcha", "login", "login", "login", "login", "signup", "used"]);
+	});
+
 	it("works when the very first requests arrive together", async () => {
 		const s = server();
 		const rs = await Promise.all(Array.from({ length: 8 }, () => s.captcha()));

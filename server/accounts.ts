@@ -176,6 +176,7 @@ async function limit(db: Database, key: string, max: number, windowMs: number, n
 
 interface User {
 	id: number;
+	username: string;
 	auth_salt: string;
 	auth_hash: string;
 	wrapped_key: string;
@@ -197,7 +198,7 @@ async function currentUser(db: Database, req: Request, now: number): Promise<{ u
 	if (!token) throw new Refuse(401, "logged_out");
 	const tokenHash = await sha(token);
 	const { results, meta } = await db
-		.prepare("SELECT u.id, u.auth_salt, u.auth_hash, u.wrapped_key, u.seq, u.bytes FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ? AND t.expires > ?")
+		.prepare("SELECT u.id, u.username, u.auth_salt, u.auth_hash, u.wrapped_key, u.seq, u.bytes FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ? AND t.expires > ?")
 		.bind(tokenHash, now)
 		.all<User>();
 	if (!results.length) throw new Refuse(401, "logged_out");
@@ -221,6 +222,9 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 	const secret = await setUp(db);
 	// Addresses are only used to count attempts, and only as a scrambled value that changes daily.
 	const ip = (await hmac(secret, `ip|${Math.floor(now / (24 * HOUR))}|${network(req.headers.get("CF-Connecting-IP") ?? "local")}`)).slice(0, 20);
+
+	/** The same for names, some of which are typed by mistake and are nobody's. */
+	const scrambled = async (name: string) => (await hmac(secret, `name|${name}`)).slice(0, 20);
 
 	switch (path) {
 		case "/captcha": {
@@ -253,9 +257,10 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			const name = username(body.username);
 			const auth = authKey(body.auth);
 			await limit(db, `login|${ip}`, 60, HOUR, now);
-			await limit(db, `login|${ip}|${name}`, 15, 15 * MINUTE, now);
-			await limit(db, `login||${name}`, 100, HOUR, now);
-			const user = await db.prepare("SELECT id, auth_salt, auth_hash, wrapped_key, seq, bytes FROM users WHERE username = ?").bind(name).first<User>();
+			const who = await scrambled(name);
+			await limit(db, `login|${ip}|${who}`, 15, 15 * MINUTE, now);
+			await limit(db, `login||${who}`, 100, HOUR, now);
+			const user = await db.prepare("SELECT id, username, auth_salt, auth_hash, wrapped_key, seq, bytes FROM users WHERE username = ?").bind(name).first<User>();
 			// Same work and same answer whether the name or the password is wrong.
 			const ok = await proves(user ?? { auth_salt: "0".repeat(32), auth_hash: "0".repeat(64) }, auth);
 			if (!user || !ok) throw new Refuse(401, "wrong_login");
@@ -385,7 +390,10 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			const { user } = await currentUser(db, req, now);
 			await limit(db, `password|${user.id}`, 10, HOUR, now);
 			if (!(await proves(user, authKey(body.auth)))) throw new Refuse(403, "wrong_password");
-			await db.batch(["DELETE FROM items WHERE user_id = ?", "DELETE FROM tokens WHERE user_id = ?", "DELETE FROM users WHERE id = ?"].map((s) => db.prepare(s).bind(user.id)));
+			await db.batch([
+				...["DELETE FROM items WHERE user_id = ?", "DELETE FROM tokens WHERE user_id = ?", "DELETE FROM users WHERE id = ?"].map((s) => db.prepare(s).bind(user.id)),
+				db.prepare("DELETE FROM hits WHERE k IN (?1, ?2) OR k LIKE 'login|%|' || ?3").bind(`password|${user.id}`, `items|${user.id}`, await scrambled(user.username)),
+			]);
 			return {};
 		}
 	}
