@@ -4,6 +4,8 @@
 
 `npm run check` runs the type check, the unit tests, the build and the end-to-end tests.
 
+To test two copies of the repository at once, give each its own ports: `APP_PORT=4183 ACCOUNTS_PORT=8809 npm run check`. A run with its own ports never reuses a server that is already running.
+
 **Unit tests: `tests/`, Vitest, 136 tests.**
 
 | File | Covers |

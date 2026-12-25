@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { type Browser, devices, expect, type Page, test } from "@playwright/test";
 import { makeBackup } from "../src/data/backup";
 import { baseline, simulate } from "../tests/sim";
+import { ACCOUNTS, APP } from "./ports";
 
 function solve(text: string): number {
 	const [a, op, b] = text.trim().split(" ");
@@ -313,14 +314,14 @@ test.describe("accounts", () => {
 		const other = await (await browser.newContext()).newPage();
 		other.on("dialog", (d) => d.accept());
 		page.on("dialog", (d) => d.accept());
-		await other.goto("http://localhost:4173/#/home");
+		await other.goto(`${APP}/#/home`);
 		await other.getByRole("link", { name: "Log in to your account" }).click();
-		await other.goto("http://localhost:4173/#/account/login");
+		await other.goto(`${APP}/#/account/login`);
 		await other.getByLabel("Username").fill(name.toUpperCase());
 		await other.getByLabel("Password", { exact: true }).fill(PASSWORD);
 		await other.locator("form").getByRole("button", { name: "Log in" }).click();
 		await expect(other.locator("#app h1")).toHaveText(name);
-		await other.goto("http://localhost:4173/#/history");
+		await other.goto(`${APP}/#/history`);
 		await expect(games(other)).toHaveCount(1);
 
 		// Played on the second device; it goes up by itself.
@@ -335,14 +336,14 @@ test.describe("accounts", () => {
 		await page.getByRole("button", { name: "Delete session" }).click();
 		await expect(games(page)).toHaveCount(1);
 		await synced(page);
-		await other.goto("http://localhost:4173/#/account");
+		await other.goto(`${APP}/#/account`);
 		await other.getByRole("button", { name: "Sync now" }).click();
 		await expect(other.locator("#app")).toContainText("Up to date");
-		await other.goto("http://localhost:4173/#/history");
+		await other.goto(`${APP}/#/history`);
 		await expect(games(other)).toHaveCount(1);
 		// Still logged in after closing and opening the app.
 		await other.reload();
-		await other.goto("http://localhost:4173/#/account");
+		await other.goto(`${APP}/#/account`);
 		await expect(other.locator("#app h1")).toHaveText(name);
 		await other.context().close();
 	});
@@ -373,7 +374,7 @@ test.describe("accounts", () => {
 		await page.goto("/#/account");
 		await fillSignUp(page, name);
 		await expect(page.locator("#app h1")).toHaveText(name);
-		const ctx = await browser.newContext({ baseURL: "http://localhost:4173" });
+		const ctx = await browser.newContext({ baseURL: APP });
 		const other = await ctx.newPage();
 		await logIn(other, name);
 		await expect(other.locator("#app h1")).toHaveText(name);
@@ -519,7 +520,7 @@ test.describe("optional sharing", () => {
 		await wiped;
 		expect(sent[sent.length - 1].body).toEqual({ id: second });
 		// The old id is finished for good.
-		const r = await page.request.post("http://localhost:8799/stats", { data: { id: first, stats: sent[0].body.stats }, headers: { Origin: "http://localhost:4173" } });
+		const r = await page.request.post(`${ACCOUNTS}/stats`, { data: { id: first, stats: sent[0].body.stats }, headers: { Origin: APP } });
 		expect(r.status()).toBe(410);
 	});
 
@@ -564,7 +565,7 @@ test.describe("asking about sharing", () => {
 	/** Someone new, who has dealt with the Home Screen guide unless `guide`. */
 	const newcomer = async (browser: Browser, use: object, guide = false) => {
 		const localStorage = guide ? [] : [{ name: "zd-install", value: "done" }];
-		const page = await (await browser.newContext({ ...use, storageState: { cookies: [], origins: [{ origin: "http://localhost:4173", localStorage }] } })).newPage();
+		const page = await (await browser.newContext({ ...use, storageState: { cookies: [], origins: [{ origin: APP, localStorage }] } })).newPage();
 		const sent: string[] = [];
 		page.on("request", (r) => void (r.url().includes("/stats") && r.method() === "POST" && sent.push(new URL(r.url()).pathname)));
 		await page.goto("/");
@@ -765,7 +766,7 @@ test.describe("Add to Home Screen tutorial", () => {
 
 	test("Android gets its own steps, and one tap when the browser offers it", async ({ browser }) => {
 		const { defaultBrowserType: _, ...pixel } = devices["Pixel 7"];
-		const page = await (await browser.newContext({ ...pixel, ...fresh, baseURL: "http://localhost:4173" })).newPage();
+		const page = await (await browser.newContext({ ...pixel, ...fresh, baseURL: APP })).newPage();
 		await page.goto("/");
 		await expect(sheet(page)).toContainText("Install and create shortcut");
 		await expect(sheet(page)).not.toContainText("separate");
