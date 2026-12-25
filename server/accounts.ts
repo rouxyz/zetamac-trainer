@@ -390,8 +390,9 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 			const { day, k, gap, gone } = body as { day?: unknown; k?: unknown; gap?: unknown; gone?: unknown };
 			const whole = (x: unknown, lo: number, hi: number): x is number => Number.isInteger(x) && (x as number) >= lo && (x as number) <= hi;
 			const today = Math.floor(now / DAY);
-			// A day either side, for clocks that are a little off around midnight.
-			if (!whole(day, today - 1, today + 1) || !isStr(k, /^[0-9a-f]{16}$/)) throw new Refuse(400, "bad_request");
+			// A day either side, for clocks that are off. Tomorrow's only from 01:00, or its row would be
+			// kept for more than two days; a device that far ahead is simply counted at its next try.
+			if (!whole(day, today - 1, Math.floor((now + 23 * HOUR) / DAY)) || !isStr(k, /^[0-9a-f]{16}$/)) throw new Refuse(400, "bad_request");
 			if (gone === true) {
 				// The row stays, so that coming back later today does not count twice.
 				await db.prepare("UPDATE here SET seen = 0 WHERE day = ? AND k = ? AND seen > 0").bind(day, k).run();
@@ -585,7 +586,9 @@ export const createWorker = (newWord: () => string = captchaWord) => ({
 		await setUp(env.DB);
 		const now = Date.now();
 		await env.DB.batch([
-			env.DB.prepare("DELETE FROM here WHERE day < ?").bind(Math.floor(now / DAY) - 1),
+			// Yesterday's codes are of no more use, except to a device whose clock is well behind: if that
+			// one was here before midnight and comes back with the same code, it is counted once more.
+			env.DB.prepare("DELETE FROM here WHERE day < ?").bind(Math.floor(now / DAY)),
 			env.DB.prepare("DELETE FROM hits WHERE expires <= ?").bind(now),
 			env.DB.prepare("DELETE FROM tokens WHERE expires <= ?").bind(now),
 			...oldStats(env.DB, now),

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seeded } from "../src/core/generate";
 import { captchaSvg, captchaWord } from "../server/captcha";
@@ -561,16 +562,37 @@ describe("counting players", () => {
 		expect(Object.keys((await w.env.DB.prepare("SELECT * FROM days").first<object>())!).sort()).toEqual(["day", "gap", "n"]);
 	});
 
+	it("keeps no code for longer than two days, whatever the time and whatever the device's clock says", async () => {
+		// The daily runs as they are set up, in minutes after midnight.
+		const runs = /crons = \["([\d,]+) 0 \* \* \*"\]/.exec(readFileSync("server/wrangler.toml", "utf8"))![1].split(",").map(Number);
+		const [MIN, D] = [60_000, 20_000 * DAY];
+		for (const at of [0, 5, 30, 59, 60, 61, 12 * 60, 23 * 60 + 59])
+			for (const ahead of [-1, 0, 1]) {
+				const s = server();
+				vi.setSystemTime(D + at * MIN);
+				const ok = (await s.post("/here", { day: 20_000 + ahead, k: "a".repeat(16), gap: null })).status === 200;
+				if (at >= 60) expect(ok).toBe(true);
+				if (ahead <= 0) expect(ok).toBe(true);
+				for (let d = 0; d <= 2; d++)
+					for (const m of runs) {
+						const t = D + d * DAY + m * MIN;
+						if (t <= D + at * MIN || t > D + at * MIN + 2 * DAY) continue;
+						vi.setSystemTime(t);
+						await s.daily();
+					}
+				expect((await s.env.DB.prepare("SELECT * FROM here").all()).results, `sent at minute ${at}, clock ${ahead} days off`).toEqual([]);
+			}
+	});
+
 	it("deletes on time even if nobody opens the app again", async () => {
 		const w = world();
 		w.at(20_000);
 		await w.device()();
 		await w.post("/stats", { id: "ab".repeat(16), stats: { v: 1, days: 4, curve: [], types: {} } });
 		await w.post("/login", { username: "ada", auth: key(1) });
-		w.at(20_001);
 		await w.daily();
 		expect([await w.one("SELECT COUNT(*) FROM here"), await w.one("SELECT COUNT(*) FROM stats")]).toEqual([1, 1]);
-		w.at(20_002, -11 * 3_600_000);
+		w.at(20_001, -11 * 3_600_000);
 		await w.daily();
 		expect([await w.one("SELECT COUNT(*) FROM here"), await w.one("SELECT COUNT(*) FROM hits")]).toEqual([0, 0]);
 		expect(await w.on(20_000)).toBe(1); // the totals stay
