@@ -185,6 +185,70 @@ describe("changing accounts while something else is going on", () => {
 		expect(await tab1.games()).toHaveLength(2);
 	});
 
+	it("leaves no unfinished game to the next person", async () => {
+		const c = cloud();
+		await (await device(c)).signUp("bob", PASSWORD);
+		const g = played(1, 10);
+		const draft = { session: g.session, records: g.questions };
+		const leave = {
+			"log out and clear": (d: Awaited<ReturnType<typeof device>>) => d.logOut(true),
+			"reset the app": (d: Awaited<ReturnType<typeof device>>) => d.resetApp(),
+			"someone else logs in": (d: Awaited<ReturnType<typeof device>>) => d.logOut(false).then(() => d.logIn("bob", PASSWORD, true)),
+			"someone else signs up": (d: Awaited<ReturnType<typeof device>>) => d.logOut(false).then(() => d.signUp("cleo", PASSWORD, true)),
+		};
+		for (const [n, [how, act]] of Object.entries(leave).entries()) {
+			const d = await device(c);
+			await d.signUp(`ada${n}`, PASSWORD);
+			await d.kvSet("draft", draft);
+			await d.kvSet("draft:another", draft);
+			await act(d);
+			expect(Object.keys(await d.kvAll()).filter((k) => k.startsWith("draft")), how).toEqual([]);
+		}
+	});
+
+	/** Two tabs of the same account, with enough games to share something. */
+	async function twoTabs(c: ReturnType<typeof cloud>) {
+		const tab1 = await device(c);
+		for (const n of [1, 2]) {
+			const g = played(n, 60);
+			await tab1.saveSession(g.session, g.questions);
+		}
+		await tab1.signUp("ada", PASSWORD);
+		return { tab1, tab2: await device(c, tab1.disk) };
+	}
+	/** What was shared belongs to the account and can be deleted from there, but the device has forgotten it. */
+	async function sharingLeft(c: ReturnType<typeof cloud>, d: Awaited<ReturnType<typeof device>>) {
+		expect((await d.storedSettings()).values).toMatchObject({ shareStats: false, shareFull: false, shareId: "" });
+		expect(await c.rows("SELECT COUNT(*) FROM stats")).toBe(1);
+		const other = await device(c);
+		await other.logIn("ada", PASSWORD);
+		expect(other.shareLevel()).toBe("averages");
+		await other.setShareLevel("off");
+		expect(await c.rows("SELECT COUNT(*) FROM stats")).toBe(0);
+	}
+
+	it("the next person starts with sharing off, also if it was switched on in another tab", async () => {
+		const c = cloud();
+		const { tab1, tab2 } = await twoTabs(c);
+		await tab1.setShareLevel("averages");
+		await tab2.logOut(true);
+		await sharingLeft(c, tab2);
+	});
+
+	it("does not clear the device while the account has not heard that sharing was switched on", async () => {
+		const c = cloud();
+		const { tab1, tab2 } = await twoTabs(c);
+		await save(tab1, 3);
+		let n = 0;
+		c.net.after = async (path) => {
+			// In the first tab, while the second one's last request is on its way.
+			if (path === "/sync" && ++n === 2) await tab1.setShareLevel("averages");
+		};
+		await expect(tab2.logOut(true)).rejects.toMatchObject({ code: "not_sent" }); // or nobody could delete it any more
+		await tab2.logOut(true);
+		await sharingLeft(c, tab2);
+	});
+
 	it("a tab left behind by a log-out does not delete what the account shares", async () => {
 		const c = cloud();
 		const tab1 = await device(c);

@@ -239,31 +239,45 @@ export async function dropSessions(ids: readonly string[]): Promise<string[]> {
 	return dropped;
 }
 
+/** Unfinished games: `draft`, or one key for each that begins with `draft:`. */
+function dropDrafts(kv: IDBObjectStore): void {
+	const keys = kv.getAllKeys();
+	keys.onsuccess = () => {
+		for (const k of keys.result) if (k === "draft" || String(k).startsWith("draft:")) kv.delete(k);
+	};
+}
+
 /**
- * Log out and leave nothing behind, all in one step, but only if every game here is one of
- * `safe`. Otherwise nothing changes, and the ones that are not are returned.
+ * Log out and leave nothing behind, all in one step, but only if the account has everything:
+ * every game here is one of `safe`, and the settings are no newer than `settingsAt`.
+ * Otherwise nothing changes, and what is missing there is returned.
  */
-export async function clearIfSafe(safe: readonly string[]): Promise<string[]> {
+export async function clearIfSafe(safe: readonly string[], settingsAt: number): Promise<string[]> {
 	const db = await openDb();
 	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
 	let missing: string[] = [];
+	const kv = tx.objectStore("kv");
 	const here = tx.objectStore("sessions").getAllKeys();
-	here.onsuccess = () => {
+	const at = kv.get("settingsAt");
+	at.onsuccess = () => {
 		const ok = new Set(safe);
 		missing = (here.result as string[]).filter((id) => !ok.has(id));
+		if (((at.result as number | undefined) ?? 0) > settingsAt) missing.push("settings");
 		if (missing.length) return;
 		for (const s of ["sessions", "questions"]) tx.objectStore(s).clear();
-		for (const k of ["account", "owner", "deletions", "restored"]) tx.objectStore("kv").delete(k);
+		for (const k of ["account", "owner", "deletions", "restored"]) kv.delete(k);
+		dropDrafts(kv);
 	};
 	await done(tx);
 	return missing;
 }
 
-/** Delete all sessions and questions; keep settings. */
-export async function clearHistory(): Promise<void> {
+/** Delete all sessions and questions; keep settings. `drafts`: unfinished games too, for someone else's turn on this device. */
+export async function clearHistory(drafts = false): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
 	noteDeletions(tx, "all");
+	if (drafts) dropDrafts(tx.objectStore("kv"));
 	tx.objectStore("sessions").clear();
 	tx.objectStore("questions").clear();
 	await done(tx);

@@ -190,6 +190,7 @@ export async function startAccount(): Promise<void> {
  * What the last one shared stays with their account's settings.
  */
 async function forgetSharing(): Promise<void> {
+	await loadSettings(); // it may have been switched on in another tab
 	if (!store.settings.shareStats) return;
 	store.settings.shareStats = false;
 	store.settings.shareFull = false;
@@ -218,7 +219,7 @@ export async function signUp(username: string, password: string, captcha: { toke
 	const { key, wrapped } = await newDataKey(keys.wrap);
 	const r = await call<{ username: string; token: string }>("/signup", { username, auth: keys.auth, key: wrapped, captcha });
 	if (replace) {
-		await clearHistory();
+		await clearHistory(true);
 		await forgetSharing();
 	}
 	await kvDelete("deletions");
@@ -240,7 +241,7 @@ export async function logIn(username: string, password: string, replace = false)
 		// First, or clearing would count as deleting the games from the account that was here.
 		account = null;
 		await kvDelete("account");
-		await clearHistory();
+		await clearHistory(true);
 		await forgetSharing();
 	}
 	// Otherwise, whatever was deleted before this login has nothing to do with this account.
@@ -264,7 +265,7 @@ export async function logOut(clear: boolean): Promise<void> {
 		// Logged out in another tab: whatever has been played since was sent nowhere.
 		const now = await latest();
 		if (now?.token !== a.token) throw new ApiError("logged_out");
-		const missing = await clearIfSafe(now.sync.known);
+		const missing = await clearIfSafe(now.sync.known, now.sync.settingsAt);
 		if (missing.length) throw new ApiError(missing.some((id) => now.sync.asked?.includes(id)) ? "only_here" : "not_sent");
 	}
 	account = null;

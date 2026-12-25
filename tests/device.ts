@@ -48,16 +48,16 @@ export async function device(c: Cloud, disk = new IDBFactory()) {
 	vi.stubGlobal("window", { addEventListener() {}, setTimeout, clearTimeout });
 	const db = await import("../src/data/db");
 	await db.openDb(); // the connection is kept, so another device can take over `indexedDB` now
-	const { data, importBackup, invalidate, store, loadSettings, saveSettings } = await import("../src/ui/store");
+	const { data, importBackup, invalidate, store, storedSettings, loadSettings, saveSettings } = await import("../src/ui/store");
 	const account = await import("../src/account/account");
 	const share = await import("../src/account/share");
 	const { recoverDraft } = await import("../src/ui/play");
 	await loadSettings();
 	await account.startAccount();
-	const signUp = async (name: string, password: string) => {
+	const signUp = async (name: string, password: string, replace = false) => {
 		const r = await c.fetch(`${SERVER}/captcha`, { method: "POST" });
-		await account.signUp(name, password, { token: ((await r.json()) as { token: string }).token, answer: "MUKAPE" });
+		await account.signUp(name, password, { token: ((await r.json()) as { token: string }).token, answer: "MUKAPE" }, replace);
 	};
 	const games = async () => (await db.sessionIds()).sort();
-	return { ...db, ...account, ...share, signUp, games, disk, data, importBackup, invalidate, store, loadSettings, saveSettings, recoverDraft };
+	return { ...db, ...account, ...share, signUp, games, disk, data, importBackup, invalidate, store, storedSettings, loadSettings, saveSettings, recoverDraft };
 }
