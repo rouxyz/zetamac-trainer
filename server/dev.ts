@@ -47,7 +47,11 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
 	const env: Env = { DB: localDatabase(process.argv[2]), ORIGINS: process.env.ORIGINS ?? "http://localhost:5173,http://localhost:4173" };
 	createServer(async (req, res) => {
 		const chunks: Buffer[] = [];
-		for await (const c of req) chunks.push(c as Buffer);
+		try {
+			for await (const c of req) chunks.push(c as Buffer);
+		} catch {
+			return; // the page was closed while it was sending: nobody is waiting for an answer
+		}
 		const r = await worker.fetch(
 			new Request(`http://localhost:${port}${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, body: req.method === "POST" ? Buffer.concat(chunks) : undefined }),
 			env,

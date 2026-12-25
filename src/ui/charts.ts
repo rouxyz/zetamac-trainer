@@ -2,10 +2,10 @@
 // chart adds a second for "where you should be". Each has a hover/tap tooltip and a
 // table view, so no value is reachable by colour or hover alone.
 
-import { clamp } from "../core/stats";
+import { clamp, mean } from "../core/stats";
 import type { SessionRecord } from "../core/types";
 import { isStandardGame } from "../engine/coach";
-import { addDays, dayValue, plannedPractice, predict, startOfDay, type Trajectory } from "../engine/trajectory";
+import { addDays, dayValue, plannedPractice, predict, startOfDay, type Trajectory, weekPoints } from "../engine/trajectory";
 import { fmtDate, h, s } from "./dom";
 
 const W = 340;
@@ -70,7 +70,7 @@ function table(headers: [string, string], rows: [string, string][]): HTMLElement
 }
 
 /** Line over time (x = epoch ms or index). Crosshair snaps to the nearest x. */
-export function lineChart(points: Point[], opts: { height?: number; yFmt?: (v: number) => string; xFmt: (x: number) => string; yZero?: boolean; caption: [string, string] }): HTMLElement {
+export function lineChart(points: Point[], opts: { height?: number; yFmt?: (v: number) => string; xFmt: (x: number) => string; yZero?: boolean; caption: [string, string]; /** Many points: specks, and a line through the average of the last this many. */ average?: number }): HTMLElement {
 	const height = opts.height ?? 150;
 	const { wrap, svg, showTip, hideTip } = frame(height);
 	const yFmt = opts.yFmt ?? ((v: number) => String(Math.round(v)));
@@ -95,7 +95,10 @@ export function lineChart(points: Point[], opts: { height?: number; yFmt?: (v: n
 	ax.append(s("text", { x: PAD.l, y: height - 5 }, opts.xFmt(x0)));
 	if (x1 !== x0) ax.append(s("text", { x: W - PAD.r, y: height - 5, "text-anchor": "end" }, opts.xFmt(x1)));
 	svg.append(ax);
-	const d = points.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
+	const n = opts.average && points.length > MANY ? opts.average : 0;
+	const line = n ? points.map((p, i) => ({ x: p.x, y: mean(points.slice(Math.max(0, i - n + 1), i + 1).map((q) => q.y)) })).slice(n - 1) : points;
+	if (n) for (const p of points) svg.append(s("circle", { class: "speck", cx: x(p.x), cy: y(p.y), r: 1.5, fill: "var(--fg2)", "fill-opacity": 0.45 }));
+	const d = line.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
 	svg.append(s("path", { d, fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
 	if (points.length <= 40) for (const p of points) svg.append(s("circle", { cx: x(p.x), cy: y(p.y), r: 2.5, fill: "var(--series-1)" }));
 	const hair = s("line", { y1: PAD.t, y2: height - PAD.b, stroke: "var(--fg2)", "stroke-width": 1, visibility: "hidden" });
@@ -125,20 +128,28 @@ export function lineChart(points: Point[], opts: { height?: number; yFmt?: (v: n
 	return wrap;
 }
 
+/** Points after which single ones run into each other. */
+const MANY = 60;
 const DAY = 86_400_000;
 const shortDate = (t: number) => new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+/** Days of history after which days and single games run into each other, and the chart goes by weeks. */
+const LONG = 35;
 
 /**
  * Where you are (dots), where your practice should have put you (expected line) and
  * where you are heading (likely-range fan). Plain Normal games are the hollow rings.
+ * A long history shows a line by weeks instead of the dots, and the games as specks.
  */
 export function trajectoryChart(t: Trajectory, sessions: readonly SessionRecord[], opts: { now: number; daysPerWeek: number; height?: number; compact?: boolean }): HTMLElement {
 	const height = opts.height ?? 220;
 	const { wrap, svg, showTip, hideTip } = frame(height);
 	const today = startOfDay(opts.now);
 	const first = t.points[0].day;
-	// Look a little further ahead than the history is long, so the past stays readable.
-	const ahead = clamp(Math.round((1.4 * (today - first)) / DAY), 21, 84);
+	const span = Math.round((today - first) / DAY);
+	const long = span > LONG;
+	// Early on the forecast is most of the picture; later the history needs the room.
+	const ahead = long ? clamp(Math.round(span / 2), 42, 84) : clamp(Math.round(1.4 * span), 21, 84);
 	const end = addDays(today, ahead);
 
 	const step = Math.max(1, Math.round(ahead / 21));
@@ -157,7 +168,19 @@ export function trajectoryChart(t: Trajectory, sessions: readonly SessionRecord[
 	}
 	const games = sessions.filter((g) => isStandardGame(g) && g.endedAt >= first).map((g) => ({ day: startOfDay(g.endedAt), at: g.endedAt, score: g.score }));
 
-	const ys = [...t.points.map((p) => p.score), ...fan.flatMap((f) => [f.lo, f.hi]), ...expected.map((e) => e.y), ...games.map((g) => g.score), ...(t.week ? [t.week.target] : [])];
+	// The user's level: every practice day, or for a long history every week, ending with the level now.
+	const lastDay = t.points[t.points.length - 1].day;
+	const you: { x: number; score: number; value: string; label: string }[] = long
+		? [
+				...weekPoints(t.points)
+					.slice(0, -1)
+					.map((w) => ({ x: w.day, score: w.score, value: String(Math.round(w.score)), label: `week of ${shortDate(w.week)} · ${w.answers} answers` })),
+				{ x: lastDay, score: t.form.mid, value: `${Math.round(t.form.mid)} (${Math.round(t.form.lo)}–${Math.round(t.form.hi)})`, label: `You now · last played ${shortDate(lastDay)}` },
+			]
+		: t.points.map((p) => ({ x: p.day, score: p.score, value: `${Math.round(p.score)} (${Math.round(p.lo)}–${Math.round(p.hi)})`, label: `${shortDate(p.day)} · ${p.answers} answers` }));
+	const showGames = games.length > 0 && !(long && opts.compact);
+
+	const ys = [...you.map((p) => p.score), ...fan.flatMap((f) => [f.lo, f.hi]), ...expected.map((e) => e.y), ...(showGames ? games.map((g) => g.score) : []), ...(t.week ? [t.week.target] : [])];
 	const ticks = niceTicks(Math.min(...ys) - 1, Math.max(...ys) + 1);
 	const y0 = Math.min(ticks[0], Math.min(...ys) - 1);
 	const y1 = Math.max(ticks[ticks.length - 1], Math.max(...ys) + 1);
@@ -177,10 +200,14 @@ export function trajectoryChart(t: Trajectory, sessions: readonly SessionRecord[
 	svg.append(s("line", { x1: x(today), x2: x(today), y1: PAD.t, y2: height - PAD.b, stroke: "var(--fg3)", "stroke-width": 1 }));
 	svg.append(s("path", { d: path(fan.map((f) => [x(f.day), y(f.mid)])), fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-dasharray": "5 4", "stroke-linecap": "round" }));
 	if (expected.length > 1) svg.append(s("path", { d: path(expected.map((e) => [x(e.day), y(e.y)])), fill: "none", stroke: "var(--series-2)", "stroke-width": 2, "stroke-linejoin": "round" }));
-	for (const g of games) svg.append(s("circle", { cx: x(g.day), cy: y(g.score), r: 3, fill: "none", stroke: "var(--fg2)", "stroke-width": 1.2 }));
-	svg.append(s("path", { d: path(t.points.map((p) => [x(p.day), y(p.score)])), fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
-	const r = t.points.length > 30 ? 2.5 : 4;
-	for (const p of t.points) svg.append(s("circle", { cx: x(p.day), cy: y(p.score), r, fill: "var(--series-1)", stroke: "var(--bg)", "stroke-width": 1.5 }));
+	if (showGames) {
+		const g = s("g", { class: long ? "specks" : "games" });
+		for (const { day, at, score } of games)
+			g.append(long ? s("circle", { cx: x(at), cy: y(score), r: 1.5, fill: "var(--fg2)", "fill-opacity": 0.45 }) : s("circle", { cx: x(day), cy: y(score), r: 3, fill: "none", stroke: "var(--fg2)", "stroke-width": 1.2 }));
+		svg.append(g);
+	}
+	svg.append(s("path", { class: "you", d: path(you.map((p) => [x(p.x), y(p.score)])), fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+	for (const p of long ? you.slice(-1) : you) svg.append(s("circle", { cx: x(p.x), cy: y(p.score), r: 4, fill: "var(--series-1)", stroke: "var(--bg)", "stroke-width": 1.5 }));
 	if (t.week && !t.week.closed) {
 		const gx = x(addDays(t.week.to, -1));
 		const gy = y(t.week.target);
@@ -195,9 +222,9 @@ export function trajectoryChart(t: Trajectory, sessions: readonly SessionRecord[
 		label: string;
 	}
 	const stops: Stop[] = [
-		...t.points.map((p) => {
-			const e = expected.find((v) => v.day === p.day);
-			return { day: p.day, y: p.score, value: `${Math.round(p.score)} (${Math.round(p.lo)}–${Math.round(p.hi)})`, label: `${shortDate(p.day)} · ${p.answers} answers${e ? ` · expected ${Math.round(e.y)}` : ""}` };
+		...you.map((p) => {
+			const e = expected.find((v) => v.day === startOfDay(p.x));
+			return { day: p.x, y: p.score, value: p.value, label: `${p.label}${e ? ` · expected ${Math.round(e.y)}` : ""}` };
 		}),
 		...fan.slice(1).map((f) => ({ day: f.day, y: f.mid, value: `${Math.round(f.mid)} (${Math.round(f.lo)}–${Math.round(f.hi)})`, label: `${shortDate(f.day)} · forecast` })),
 	];
@@ -223,7 +250,7 @@ export function trajectoryChart(t: Trajectory, sessions: readonly SessionRecord[
 
 	const key = (cls: string, text: string) => h("span", null, h("i", { class: `key ${cls}` }), text);
 	wrap.append(
-		h("div", { class: "legend" }, key("you", "You"), expected.length > 1 ? key("expected", "Where you should be") : null, key("forecast", "Forecast"), games.length ? key("ring", "Full Normal games") : null),
+		h("div", { class: "legend" }, key("you", long ? "You, week by week" : "You"), expected.length > 1 ? key("expected", "Where you should be") : null, key("forecast", "Forecast"), showGames ? key(long ? "ring small" : "ring", "Full Normal games") : null),
 	);
 	if (!opts.compact) {
 		wrap.append(
@@ -290,7 +317,7 @@ export function scatter(points: Point[], opts: { height?: number; xFmt: (v: numb
 	const ax = s("g", { class: "axis" });
 	for (const t of xt) ax.append(s("text", { x: x(t), y: height - 6, "text-anchor": "middle" }, opts.xFmt(t)));
 	svg.append(ax);
-	for (const p of points) svg.append(s("circle", { cx: x(p.x), cy: y(p.y), r: 4.5, fill: "var(--series-1)", stroke: "var(--bg)", "stroke-width": 2 }));
+	for (const p of points) svg.append(s("circle", { cx: x(p.x), cy: y(p.y), ...(points.length > MANY ? { r: 2.5, "fill-opacity": 0.55 } : { r: 4.5, stroke: "var(--bg)", "stroke-width": 2 }), fill: "var(--series-1)" }));
 	const move = (e: PointerEvent) => {
 		const r = svg.getBoundingClientRect();
 		const px = ((e.clientX - r.left) / r.width) * W;

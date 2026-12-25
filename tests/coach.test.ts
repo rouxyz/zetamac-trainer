@@ -10,7 +10,7 @@ import { coachInsights } from "../src/engine/insights";
 import { averageMs, fitPace, normalGameMs, scoreFor, typicalMs } from "../src/engine/pace";
 import { buildProfile, DAY } from "../src/engine/profile";
 import { Sampler } from "../src/engine/sampler";
-import { addDays, buildTrajectory, dayValue, predict, startOfWeek } from "../src/engine/trajectory";
+import { addDays, buildTrajectory, dayPoints, dayValue, predict, startOfDay, startOfWeek, weekPoints } from "../src/engine/trajectory";
 import { baseline, type Player, simulate } from "./sim";
 
 // A Monday, noon local time, so day and week boundaries are easy to reason about.
@@ -193,6 +193,23 @@ describe("trajectory", () => {
 	});
 });
 
+describe("a long history by weeks", () => {
+	it("averages each week over its answers, from Monday", () => {
+		const { qs } = play(baseline, [0, 2, 4, 7, 9]);
+		const m = fitPace(qs);
+		const days = dayPoints(m, qs, new Set());
+		const weeks = weekPoints(days);
+		expect(weeks.map((w) => w.week)).toEqual([MON, addDays(MON, 7)].map(startOfDay));
+		expect(weeks[0].answers + weeks[1].answers).toBe(days.reduce((a, d) => a + d.answers, 0));
+		const first = days.slice(0, 3).map((d) => d.score);
+		expect(weeks[0].score).toBeGreaterThanOrEqual(Math.min(...first));
+		expect(weeks[0].score).toBeLessThanOrEqual(Math.max(...first));
+		// A day with hardly any answers hardly counts.
+		const [a, b] = days;
+		expect(weekPoints([a, { ...b, answers: 1, log: b.log + 1 }])[0].score).toBeCloseTo(a.score, 0);
+	});
+});
+
 describe("problem book", () => {
 	const m = fitPace(play(baseline, [0, 1, 2]).qs);
 	const q = makeQuestion("mul", 7, 48);
@@ -217,6 +234,18 @@ describe("problem book", () => {
 		expect(buildDeck(m, [rec(makeQuestion("add", 340, 55), miss)]).items.size).toBe(0);
 		expect(problemKey(makeQuestion("mul", 48, 7))).toBe(problemKey(q));
 		expect(problemKey(makeQuestion("sub", 48, 7))).not.toBe(problemKey(makeQuestion("sub", 7, 48)));
+	});
+
+	it("judges an old answer by the pace the user had then, not by how fast they are now", () => {
+		const usual = play(baseline, [0]).qs.filter((x) => x.solved && x.reliable && x.firstTryCorrect).slice(0, 40);
+		expect(usual).toHaveLength(40);
+		// Forty problems at a steady pace: twice the time on day 0, the present time on day 30.
+		const day = (n: number, factor: number) => usual.map((x, i) => ({ ...x, id: `${n}:${i}`, shownAt: addDays(MON, n) + DAY / 2 + i * 1000, rtMs: Math.round(factor * typicalMs(m, x)) }));
+		const early = day(0, 2);
+		expect(buildDeck(m, [...early, ...day(30, 1)]).items.size).toBe(0);
+		// One that was slow even for that day is still kept.
+		early[7] = { ...early[7], rtMs: early[7].rtMs! * 2 };
+		expect([...buildDeck(m, [...early, ...day(30, 1).filter((_, i) => i !== 7)]).items.keys()]).toEqual([problemKey(early[7])]);
 	});
 });
 

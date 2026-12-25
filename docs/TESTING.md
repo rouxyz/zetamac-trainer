@@ -6,7 +6,7 @@
 
 To test two copies of the repository at once, give each its own ports: `APP_PORT=4183 ACCOUNTS_PORT=8809 npm run check`. A run with its own ports never reuses a server that is already running.
 
-**Unit tests: `tests/`, Vitest, 226 tests.**
+**Unit tests: `tests/`, Vitest, 228 tests.**
 
 | File | Covers |
 |---|---|
@@ -50,7 +50,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - the adaptive flow: calibration, the override to an untimed accuracy session, and the report;
 - export → reset → import (replace) restoring the data;
 - every tab rendering without errors;
-- the Progress page, and the forecast moving with the planned days per week;
+- the Progress page, and the forecast moving with the planned days per week; months of games staying readable in the charts;
 - accounts, with two browsers as two devices: sign-up checks, log-in, games and deletions crossing over, a game played on after a second window recovered part of it, password change, log-out and account deletion;
 - a coach session: pace bar, first step after a miss, the miss coming back, and the report;
 - standard games showing none of that help;
