@@ -60,11 +60,21 @@ const DAY = 24 * HOUR;
 const TOKEN_LIFE = 365 * 24 * HOUR;
 const CAPTCHA_LIFE = 10 * MINUTE;
 export const MAX_PUSH = 40;
+/** Games and deletions one account can send in a day. Only a first upload of years of games comes near it; the rest goes the next day. */
+export const MAX_ITEMS_A_DAY = 4000;
 const PAGE = 200;
 const MAX_BLOB = 200_000;
 const MAX_BODY = 1_500_000;
 /** Stored text per account, counting every upload: years of daily practice. */
 const MAX_BYTES = 40_000_000;
+/** What an item takes besides its id and its text. */
+const ROW = 40;
+/**
+ * The free plan's database holds 500 MB. From here on, an account that already has more
+ * than its share (some 2,500 games) gets no more room, so that everyone else still does.
+ */
+const NEARLY_FULL = 400_000_000;
+const SHARE = 10_000_000;
 /** Stats nobody has refreshed for this long are deleted. */
 const STATS_MONTHS = 24;
 export const MAX_SHARE_PUSH = 20;
@@ -151,15 +161,15 @@ async function setUp(db: Database): Promise<string> {
 	return secret;
 }
 
-/** Count one event against a limit; refuses once there have been more than `max` in the window. */
-async function limit(db: Database, key: string, max: number, windowMs: number, now: number): Promise<void> {
+/** Count one event (or `by`) against a limit; refuses once there have been more than `max` in the window. */
+async function limit(db: Database, key: string, max: number, windowMs: number, now: number, by = 1): Promise<void> {
 	const row = await db
 		.prepare(
-			`INSERT INTO hits (k, n, expires) VALUES (?1, 1, ?2)
-			 ON CONFLICT (k) DO UPDATE SET n = CASE WHEN expires <= ?3 THEN 1 ELSE n + 1 END, expires = CASE WHEN expires <= ?3 THEN ?2 ELSE expires END
+			`INSERT INTO hits (k, n, expires) VALUES (?1, ?4, ?2)
+			 ON CONFLICT (k) DO UPDATE SET n = CASE WHEN expires <= ?3 THEN ?4 ELSE n + ?4 END, expires = CASE WHEN expires <= ?3 THEN ?2 ELSE expires END
 			 RETURNING n`,
 		)
-		.bind(key, now + windowMs, now)
+		.bind(key, now + windowMs, now, by)
 		.first<{ n: number }>();
 	if (!row || row.n > max) throw new Refuse(429, "slow_down");
 }
@@ -182,16 +192,16 @@ async function newToken(db: Database, userId: number, now: number): Promise<stri
 	return token;
 }
 
-async function currentUser(db: Database, req: Request, now: number): Promise<{ user: User; tokenHash: string }> {
+async function currentUser(db: Database, req: Request, now: number): Promise<{ user: User; tokenHash: string; dbSize: number }> {
 	const token = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("Authorization") ?? "")?.[1];
 	if (!token) throw new Refuse(401, "logged_out");
 	const tokenHash = await sha(token);
-	const user = await db
+	const { results, meta } = await db
 		.prepare("SELECT u.id, u.auth_salt, u.auth_hash, u.wrapped_key, u.seq, u.bytes FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ? AND t.expires > ?")
 		.bind(tokenHash, now)
-		.first<User>();
-	if (!user) throw new Refuse(401, "logged_out");
-	return { user, tokenHash };
+		.all<User>();
+	if (!results.length) throw new Refuse(401, "logged_out");
+	return { user: results[0], tokenHash, dbSize: meta?.size_after ?? 0 };
 }
 
 const proves = async (user: Pick<User, "auth_salt" | "auth_hash">, auth: string) => same(await sha(user.auth_salt + auth), user.auth_hash);
@@ -253,8 +263,8 @@ async function handle(path: string, body: Body, req: Request, env: Env, now: num
 		}
 
 		case "/sync": {
-			const { user } = await currentUser(db, req, now);
-			return sync(db, user, body);
+			const { user, dbSize } = await currentUser(db, req, now);
+			return sync(db, user, body, dbSize, now);
 		}
 
 		case "/password": {
@@ -467,7 +477,7 @@ async function checkCaptcha(db: Database, secret: string, x: unknown, now: numbe
  * One round trip: store what this device has, return what it has not seen. Items are
  * numbered per account in the order they arrive; `since` is the last number seen.
  */
-async function sync(db: Database, user: User, body: Body): Promise<unknown> {
+async function sync(db: Database, user: User, body: Body, dbSize: number, now: number): Promise<unknown> {
 	const since = Number.isInteger(body.since) && (body.since as number) >= 0 ? (body.since as number) : 0;
 	const push = Array.isArray(body.push) ? (body.push as { id?: unknown; blob?: unknown; back?: unknown }[]) : [];
 	if (push.length > MAX_PUSH) throw new Refuse(400, "bad_request");
@@ -475,10 +485,13 @@ async function sync(db: Database, user: User, body: Body): Promise<unknown> {
 	for (const p of push) {
 		if (!isStr(p?.id, ITEM_ID)) throw new Refuse(400, "bad_request");
 		if (p.blob !== null && (!isStr(p.blob, BASE64) || p.blob.length > MAX_BLOB)) throw new Refuse(400, "bad_request");
-		bytes += p.blob === null ? 0 : (p.blob as string).length;
+		// Deletions take room too: their rows stay, so that other devices hear about them.
+		bytes += ROW + p.id.length + ((p.blob as string | null)?.length ?? 0);
 	}
 	if (push.length) {
-		if (user.bytes + bytes > MAX_BYTES) throw new Refuse(413, "account_full");
+		await limit(db, `items|${user.id}`, MAX_ITEMS_A_DAY, DAY, now, push.length);
+		// Deleting always works, however full it is.
+		if (push.some((p) => p.blob !== null) && user.bytes + bytes > (dbSize > NEARLY_FULL ? SHARE : MAX_BYTES)) throw new Refuse(413, "account_full");
 		// One batch is one transaction, so numbers are never handed out twice or out of order.
 		await db.batch([
 			db.prepare("UPDATE users SET seq = seq + ?, bytes = bytes + ? WHERE id = ?").bind(push.length, bytes, user.id),

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seeded } from "../src/core/generate";
 import { captchaSvg, captchaWord } from "../server/captcha";
 import { localDatabase } from "../server/dev";
-import { createWorker, type Env, MAX_COUNTED_A_DAY, MAX_PUSH } from "../server/accounts";
+import { createWorker, type Env, MAX_COUNTED_A_DAY, MAX_ITEMS_A_DAY, MAX_PUSH } from "../server/accounts";
 import { type Mark, markFor } from "../src/account/count";
 
 const SITE = "https://example.test";
@@ -233,6 +233,34 @@ describe("item store", () => {
 		// Only when it is imported again on purpose.
 		const again = (await s.post("/sync", { since: del.cursor, push: [{ id: "g0-0", blob: "BBBB", back: true }] }, { token: a })).data;
 		expect(again.items).toEqual([{ id: "g0-0", seq: 243 }]);
+	});
+
+	it("lets one account use only a small part of the free plan's day, deletions included", async () => {
+		const s = server();
+		const [a, b] = [(await s.signup("ada")).data.token, (await s.signup("bob")).data.token];
+		const send = (token: string, n: number, blob: string | null) => s.post("/sync", { since: 1e9, push: Array.from({ length: MAX_PUSH }, (_, i) => ({ id: `g${n}-${i}`, blob })) }, { token });
+		let sent = 0;
+		while (sent < 500 && (await send(a, sent, sent % 2 ? "AAAA" : null)).status === 200) sent++;
+		expect(sent).toBe(MAX_ITEMS_A_DAY / MAX_PUSH);
+		expect((await send(a, 1000, null)).data.error).toBe("slow_down");
+		expect((await s.post("/sync", { since: 0 }, { token: a })).data.items).toHaveLength(200); // reading goes on
+		expect((await send(b, 0, "AAAA")).status).toBe(200);
+		// What the ids and the rows themselves take is counted too, not only the games.
+		expect((await s.env.DB.prepare("SELECT bytes FROM users WHERE username = 'ada'").first<{ bytes: number }>())!.bytes).toBeGreaterThan(sent * MAX_PUSH * 40);
+	});
+
+	it("keeps room for everyone: once the database is nearly full, big accounts stop growing and small ones do not", async () => {
+		const s = server();
+		const real = s.env.DB;
+		let size = 1_000_000;
+		const wrap = (x: ReturnType<typeof real.prepare>): ReturnType<typeof real.prepare> => ({ ...x, bind: (...v) => wrap(x.bind(...v)), all: async <T>() => ({ ...(await x.all<T>()), meta: { size_after: size } }) });
+		s.env.DB = { prepare: (sql) => wrap(real.prepare(sql)), batch: (b) => real.batch(b) };
+		const [big, small] = [(await s.signup("big")).data.token, (await s.signup("small")).data.token];
+		await real.prepare("UPDATE users SET bytes = 20000000 WHERE username = 'big'").run();
+		const add = async (token: string, id: string, blob: string | null = "AAAA") => (await s.post("/sync", { push: [{ id, blob }] }, { token })).data.error;
+		expect([await add(big, "g1"), await add(small, "g1")]).toEqual([undefined, undefined]);
+		size = 450_000_000;
+		expect([await add(big, "g2"), await add(small, "g2"), await add(big, "g1", null)]).toEqual(["account_full", undefined, undefined]);
 	});
 
 	it("refuses malformed or oversized uploads and other sites", async () => {

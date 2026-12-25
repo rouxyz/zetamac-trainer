@@ -116,7 +116,7 @@ Accounts need the small server in `server/`, which runs on Cloudflare's free pla
 2. Set `ORIGINS` in `wrangler.toml` to the site's address, then run `npx wrangler deploy`. The tables are created on first use.
 3. Put the address it prints in `.env.production` as `VITE_ACCOUNTS_URL=https://…` and rebuild the app. `npm run dev` uses the local server instead.
 
-`MAX_USERS` caps the number of accounts, so strangers cannot use up the free plan. For the same reason, shared data stops growing at half of the free database, and counting stops at 4,000 devices a day (see the limits at the top of `server/accounts.ts`).
+`MAX_USERS` caps the number of accounts, and each account can only send so much a day, so strangers cannot easily use up the free plan. For the same reason, shared data stops growing at half of the free database, and counting stops at 4,000 devices a day (see the limits at the top of `server/accounts.ts`).
 
 After deploying, open the URL on your iPhone in Safari and follow the installation steps above.
 
