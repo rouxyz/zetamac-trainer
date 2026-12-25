@@ -47,6 +47,11 @@
 //     with methods that do nothing or harm, and with hurried answers teaching less.
 //     Also every variant in the neutral world, the promising ones in the other two, and
 //     one new variant (no targeting and no problem book).
+//
+// That new variant passed rules 1 to 4. Rule 5 has not been run, so nothing was changed.
+// To run it: `--policies plain,coach,helpersOnly --first 10001 --learners 400 --save a.json`,
+// the same with `--world neutral --first 12001 --learners 300 --save b.json`, and then
+// `--from a.json,b.json`.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
