@@ -44,7 +44,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
 	const port = Number(process.env.PORT ?? 8799);
 	// Browser tests cannot read the picture, so they set the word themselves.
 	const worker = createWorker(() => process.env.CAPTCHA_WORD ?? captchaWord());
-	const env: Env = { DB: localDatabase(process.argv[2]), ORIGINS: "http://localhost:5173,http://localhost:4173" };
+	const env: Env = { DB: localDatabase(process.argv[2]), ORIGINS: process.env.ORIGINS ?? "http://localhost:5173,http://localhost:4173" };
 	createServer(async (req, res) => {
 		const chunks: Buffer[] = [];
 		for await (const c of req) chunks.push(c as Buffer);

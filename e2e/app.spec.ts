@@ -1,32 +1,8 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { type Browser, devices, expect, type Page, test } from "@playwright/test";
-import { makeBackup } from "../src/data/backup";
-import { baseline, simulate } from "../tests/sim";
-
-function solve(text: string): number {
-	const [a, op, b] = text.trim().split(" ");
-	const x = Number(a);
-	const y = Number(b);
-	switch (op) {
-		case "+":
-			return x + y;
-		case "-":
-			return x - y;
-		case "×":
-			return x * y;
-		case "÷":
-			return x / y;
-	}
-	throw new Error(`cannot parse ${text}`);
-}
-
-async function answer(page: Page, n: number): Promise<void> {
-	for (let i = 0; i < n; i++) {
-		const text = (await page.locator(".g-problem").textContent())!;
-		await page.locator(".g-input").pressSequentially(String(solve(text)));
-		await expect(page.locator(".g-score")).toHaveText(`Score: ${i + 1}`);
-	}
-}
+import { answer, solve, withHistory } from "./game";
+import { ACCOUNTS, APP } from "./ports";
+import { openOwn, serveApp } from "./serve";
 
 test.beforeEach(async ({ page }) => {
 	await page.goto("/");
@@ -99,6 +75,39 @@ test("countdown ends the game on time with a custom duration", async ({ page }) 
 	await page.getByRole("button", { name: "Done" }).click();
 });
 
+test("a key pressed at the very moment time runs out still ends the game normally", async ({ page }) => {
+	await page.getByRole("button", { name: "Start" }).first().click();
+	await answer(page, 2);
+	// The key arrives after the deadline but before the next frame, where the clock is normally checked.
+	await page.evaluate(() => {
+		const real = performance.now.bind(performance);
+		performance.now = () => real() + 121_000;
+		const input = document.querySelector<HTMLInputElement>(".g-input")!;
+		input.value = "1";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await expect(page.locator("#overlay .hero")).toHaveText("2", { timeout: 3000 });
+	await expect(page.locator("#overlay")).toContainText("Saved.");
+});
+
+test("what is typed while the game is paused is not left behind in the answer box", async ({ page }) => {
+	await page.getByRole("button", { name: "Start" }).first().click();
+	const ans = String(solve((await page.locator(".g-problem").textContent())!));
+	const visibility = (state: string) =>
+		page.evaluate((state) => {
+			Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+			document.dispatchEvent(new Event("visibilitychange"));
+		}, state);
+	await visibility("hidden");
+	await visibility("visible");
+	await expect(page.locator(".g-paused")).toBeVisible();
+	await page.keyboard.type(ans);
+	await page.locator(".g-paused").click();
+	await expect(page.locator(".g-input")).toHaveValue("");
+	await page.locator(".g-input").pressSequentially(ans);
+	await expect(page.locator(".g-score")).toHaveText("Score: 1");
+});
+
 test("negative-answer mode shows a sign key that toggles minus", async ({ page }) => {
 	await page.goto("/#/play");
 	await page.getByRole("button", { name: "With negatives" }).click();
@@ -122,19 +131,22 @@ test("negative-answer mode shows a sign key that toggles minus", async ({ page }
 });
 
 test("works offline after the first visit", async ({ page, context }) => {
-	await page.evaluate(() => navigator.serviceWorker.ready);
-	await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-	await context.setOffline(true);
+	const server = await serveApp();
+	await openOwn(page, server);
+	// The server really goes away. setOffline is on for the game only, so that the browser says it is offline:
+	// in Playwright's WebKit it blocks pages and modules even when the service worker has them.
+	await server.stop();
 	await page.reload();
 	await expect(page.locator("#tabs")).toContainText("Stats");
+	await context.setOffline(true);
 	await page.getByRole("button", { name: "Start" }).first().click();
 	await answer(page, 3);
 	await page.getByRole("button", { name: "End game" }).click();
 	await expect(page.locator("#overlay")).toContainText("Saved");
 	await page.getByRole("button", { name: "Done" }).click();
-	await page.goto("/#/stats");
-	await expect(page.locator("#app")).toContainText("Games played");
 	await context.setOffline(false);
+	await page.goto(`${server.url}#/stats`);
+	await expect(page.locator("#app")).toContainText("Games played");
 });
 
 test("adaptive engine: calibration first, then explained sessions", async ({ page }) => {
@@ -190,17 +202,6 @@ test("all tabs render without errors", async ({ page }) => {
 	await expect(page.locator("#app")).toContainText("Times tables");
 	expect(errors).toEqual([]);
 });
-
-/** Import two weeks of simulated history so the coach has something to work with. */
-async function withHistory(page: Page, file: string): Promise<void> {
-	const DAY = 86_400_000;
-	const runs = [12, 11, 10, 8, 5, 4, 3].map((ago, i) => simulate(baseline, { start: Date.now() - ago * DAY, count: 130, seed: 900 + i }));
-	writeFileSync(file, JSON.stringify(makeBackup(runs.map((r) => r.session), runs.flatMap((r) => r.questions), {}, "e2e")));
-	page.on("dialog", (d) => d.accept());
-	await page.goto("/#/settings");
-	await page.locator('input[type="file"]').nth(1).setInputFiles(file);
-	await expect(page.locator("#toast")).toContainText("Imported 7 sessions");
-}
 
 test("progress shows where you are, where you should be, and moves with the planned days", async ({ page }, info) => {
 	await withHistory(page, info.outputPath("history.json"));
@@ -313,14 +314,14 @@ test.describe("accounts", () => {
 		const other = await (await browser.newContext()).newPage();
 		other.on("dialog", (d) => d.accept());
 		page.on("dialog", (d) => d.accept());
-		await other.goto("http://localhost:4173/#/home");
+		await other.goto(`${APP}/#/home`);
 		await other.getByRole("link", { name: "Log in to your account" }).click();
-		await other.goto("http://localhost:4173/#/account/login");
+		await other.goto(`${APP}/#/account/login`);
 		await other.getByLabel("Username").fill(name.toUpperCase());
 		await other.getByLabel("Password", { exact: true }).fill(PASSWORD);
 		await other.locator("form").getByRole("button", { name: "Log in" }).click();
 		await expect(other.locator("#app h1")).toHaveText(name);
-		await other.goto("http://localhost:4173/#/history");
+		await other.goto(`${APP}/#/history`);
 		await expect(games(other)).toHaveCount(1);
 
 		// Played on the second device; it goes up by itself.
@@ -335,15 +336,71 @@ test.describe("accounts", () => {
 		await page.getByRole("button", { name: "Delete session" }).click();
 		await expect(games(page)).toHaveCount(1);
 		await synced(page);
-		await other.goto("http://localhost:4173/#/account");
+		await other.goto(`${APP}/#/account`);
 		await other.getByRole("button", { name: "Sync now" }).click();
 		await expect(other.locator("#app")).toContainText("Up to date");
-		await other.goto("http://localhost:4173/#/history");
+		await other.goto(`${APP}/#/history`);
 		await expect(games(other)).toHaveCount(1);
 		// Still logged in after closing and opening the app.
 		await other.reload();
-		await other.goto("http://localhost:4173/#/account");
+		await other.goto(`${APP}/#/account`);
 		await expect(other.locator("#app h1")).toHaveText(name);
+		await other.context().close();
+	});
+
+	test("a game played on after a second window opened is whole on every device, and there once", async ({ page, context, browser }) => {
+		const name = uniqueName();
+		await page.goto("/#/account");
+		await fillSignUp(page, name);
+		await expect(page.locator("#app")).toContainText("Up to date");
+		const turn = (state: string) =>
+			page.evaluate((s) => {
+				Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+				document.dispatchEvent(new Event("visibilitychange"));
+			}, state);
+		const scores = async (p: Page) => {
+			await p.goto(`${APP}/#/history`);
+			await p.reload();
+			await expect(games(p).first()).toBeVisible();
+			return games(p).evaluateAll((links) => links.map((a) => Number(a.lastElementChild!.textContent)).sort());
+		};
+
+		// The second window recovers what there is so far. It syncs that before the first one goes on, or only after it has finished.
+		for (const [first, more, late] of [[3, 2, false], [2, 5, true]] as const) {
+			await page.goto("/#/home");
+			await page.getByRole("button", { name: "Start" }).first().click();
+			await answer(page, first);
+			await turn("hidden");
+			const second = await context.newPage();
+			await second.addInitScript((late) => {
+				const { fetch } = window;
+				(window as any).held = late;
+				window.fetch = (url, init) => ((window as any).held && String(url).endsWith("/sync") ? Promise.reject(new TypeError("held back")) : fetch(url, init));
+			}, late);
+			await second.goto("/");
+			await expect(second.locator("#toast")).toContainText("Recovered answers");
+			if (!late) await synced(second);
+			await turn("visible");
+			await page.locator(".g-paused").click();
+			await answer(page, more, first);
+			await page.getByRole("button", { name: "End game" }).click();
+			await expect(page.locator("#overlay")).toContainText("Saved");
+			await page.getByRole("button", { name: "Done" }).click();
+			await second.evaluate(() => void ((window as any).held = false));
+			await synced(second);
+			await second.close();
+			await synced(page);
+		}
+		expect(await scores(page)).toEqual([5, 7]);
+		const other = await (await browser.newContext()).newPage();
+		await other.goto(APP);
+		await other.goto(`${APP}/#/account/login`);
+		await other.getByLabel("Username").fill(name);
+		await other.getByLabel("Password", { exact: true }).fill(PASSWORD);
+		await other.locator("form").getByRole("button", { name: "Log in" }).click();
+		await expect(other.locator("#app h1")).toHaveText(name);
+		await expect(other.locator("#app")).toContainText("Up to date");
+		expect(await scores(other)).toEqual([5, 7]);
 		await other.context().close();
 	});
 
@@ -373,7 +430,7 @@ test.describe("accounts", () => {
 		await page.goto("/#/account");
 		await fillSignUp(page, name);
 		await expect(page.locator("#app h1")).toHaveText(name);
-		const ctx = await browser.newContext({ baseURL: "http://localhost:4173" });
+		const ctx = await browser.newContext({ baseURL: APP });
 		const other = await ctx.newPage();
 		await logIn(other, name);
 		await expect(other.locator("#app h1")).toHaveText(name);
@@ -519,7 +576,7 @@ test.describe("optional sharing", () => {
 		await wiped;
 		expect(sent[sent.length - 1].body).toEqual({ id: second });
 		// The old id is finished for good.
-		const r = await page.request.post("http://localhost:8799/stats", { data: { id: first, stats: sent[0].body.stats }, headers: { Origin: "http://localhost:4173" } });
+		const r = await page.request.post(`${ACCOUNTS}/stats`, { data: { id: first, stats: sent[0].body.stats }, headers: { Origin: APP } });
 		expect(r.status()).toBe(410);
 	});
 
@@ -564,7 +621,7 @@ test.describe("asking about sharing", () => {
 	/** Someone new, who has dealt with the Home Screen guide unless `guide`. */
 	const newcomer = async (browser: Browser, use: object, guide = false) => {
 		const localStorage = guide ? [] : [{ name: "zd-install", value: "done" }];
-		const page = await (await browser.newContext({ ...use, storageState: { cookies: [], origins: [{ origin: "http://localhost:4173", localStorage }] } })).newPage();
+		const page = await (await browser.newContext({ ...use, storageState: { cookies: [], origins: [{ origin: APP, localStorage }] } })).newPage();
 		const sent: string[] = [];
 		page.on("request", (r) => void (r.url().includes("/stats") && r.method() === "POST" && sent.push(new URL(r.url()).pathname)));
 		await page.goto("/");
@@ -621,6 +678,8 @@ test.describe("asking about sharing", () => {
 
 		await page.evaluate((t) => localStorage.setItem("zd-share", String(t)), Date.now() - 8 * 86_400_000);
 		await page.reload();
+		await play(page);
+		await finish(page);
 		await sheet(page).getByRole("button", { name: "Share averages only" }).click();
 		await expect(page.locator("#toast")).toContainText("Thank you");
 		expect(await saved(page)).toBe("done");
@@ -631,12 +690,18 @@ test.describe("asking about sharing", () => {
 
 	test("waits its turn behind the Home Screen guide, and leaves people who already share alone", async ({ browser }, info) => {
 		const { page } = await newcomer(browser, info.project.use, true);
+		await play(page);
+		await finish(page);
 		await expect(sheet(page)).toContainText("Home Screen");
 		await sheet(page).getByRole("button", { name: "Got it" }).click();
-		for (let i = 0; i < 2; i++) {
-			await play(page);
-			await finish(page);
-		}
+		// One a visit: the second game does not bring up another.
+		await play(page);
+		await finish(page);
+		await page.waitForTimeout(1200);
+		await expect(sheet(page)).toHaveCount(0);
+		await page.reload();
+		await play(page);
+		await finish(page);
 		await expect(sheet(page)).toContainText(asked);
 		await sheet(page).getByRole("button", { name: "Share everything" }).click();
 		await expect(page.locator("#toast")).toContainText("Thank you");
@@ -731,6 +796,14 @@ test.describe("Add to Home Screen tutorial", () => {
 	const fresh = { storageState: { cookies: [], origins: [] } };
 	const sheet = (page: Page) => page.getByRole("dialog");
 	const saved = (page: Page) => page.evaluate(() => localStorage.getItem("zd-install"));
+	/** It waits until a game has been played. */
+	const play = async (page: Page) => {
+		await page.getByRole("button", { name: "Start" }).first().click();
+		await answer(page, 1);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("Saved");
+		await page.getByRole("button", { name: "Done" }).click();
+	};
 
 	test("comes up on an iPhone, never over a game, once more a week later, and then stays away", async ({ browser }, info) => {
 		const page = await (await browser.newContext({ ...info.project.use, ...fresh })).newPage();
@@ -755,6 +828,7 @@ test.describe("Add to Home Screen tutorial", () => {
 
 		await page.evaluate((t) => localStorage.setItem("zd-install", String(t)), Date.now() - 8 * DAY);
 		await page.reload();
+		await play(page);
 		await sheet(page).getByRole("button", { name: "Not now" }).click();
 		await expect.poll(() => saved(page)).toBe("done");
 		// Still there when wanted.
@@ -765,8 +839,9 @@ test.describe("Add to Home Screen tutorial", () => {
 
 	test("Android gets its own steps, and one tap when the browser offers it", async ({ browser }) => {
 		const { defaultBrowserType: _, ...pixel } = devices["Pixel 7"];
-		const page = await (await browser.newContext({ ...pixel, ...fresh, baseURL: "http://localhost:4173" })).newPage();
+		const page = await (await browser.newContext({ ...pixel, ...fresh, baseURL: APP })).newPage();
 		await page.goto("/");
+		await play(page);
 		await expect(sheet(page)).toContainText("Install and create shortcut");
 		await expect(sheet(page)).not.toContainText("separate");
 		await page.evaluate(() => {
@@ -782,6 +857,7 @@ test.describe("Add to Home Screen tutorial", () => {
 		// Added from the browser's own menu while the steps are open.
 		await page.evaluate(() => localStorage.removeItem("zd-install"));
 		await page.reload();
+		await play(page);
 		await expect(sheet(page)).toBeVisible();
 		await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
 		await expect(sheet(page)).toHaveCount(0);
@@ -794,6 +870,7 @@ test.describe("Add to Home Screen tutorial", () => {
 			const page = await (await browser.newContext({ ...info.project.use, ...fresh, ...o })).newPage();
 			if (installed) await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }));
 			await page.goto("/");
+			await play(page);
 			return page;
 		};
 		const [inApp, computer, app] = await Promise.all([

@@ -1,33 +1,36 @@
 import { defineConfig, devices } from "@playwright/test";
+import { ACCOUNTS, ACCOUNTS_PORT, APP, APP_PORT, REUSE } from "./e2e/ports";
 
-// Chromium with iPhone emulation (viewport, touch, mobile UA). WebKit-specific
-// behaviour (keyboard, Home Screen) still needs a real iPhone: see docs/TESTING.md.
-const executablePath = process.env.PW_CHROMIUM_PATH || undefined;
+// Both browsers emulate an iPhone (viewport, touch, mobile UA). WebKit is Safari's engine, but this
+// is its Linux build: the keyboard, the Home Screen and iOS itself still need a real iPhone. See docs/TESTING.md.
+const { defaultBrowserType: _, ...iPhone } = devices["iPhone 15 Pro"];
 
 export default defineConfig({
 	testDir: "e2e",
 	timeout: 60_000,
-	fullyParallel: false,
-	workers: 1,
+	fullyParallel: true,
+	workers: 2,
 	reporter: "list",
 	use: {
-		baseURL: "http://localhost:4173",
-		...devices["iPhone 15 Pro"],
-		browserName: "chromium",
-		launchOptions: { executablePath },
+		baseURL: APP,
+		...iPhone,
 		trace: "off",
 		// The Home Screen guide and the question about sharing would cover every other test; they have tests of their own.
-		storageState: { cookies: [], origins: [{ origin: "http://localhost:4173", localStorage: ["zd-install", "zd-share"].map((name) => ({ name, value: "done" })) }] },
+		storageState: { cookies: [], origins: [{ origin: APP, localStorage: ["zd-install", "zd-share"].map((name) => ({ name, value: "done" })) }] },
 	},
+	projects: [
+		{ name: "chromium", use: { browserName: "chromium", launchOptions: { executablePath: process.env.PW_CHROMIUM_PATH || undefined } } },
+		{ name: "webkit", use: { browserName: "webkit" } },
+	],
 	webServer: [
 		{
-			command: "npx vite build && npx vite preview --port 4173 --strictPort",
-			url: "http://localhost:4173",
-			env: { VITE_ACCOUNTS_URL: "http://localhost:8799" },
-			reuseExistingServer: !process.env.CI,
+			command: `npx vite build && npx vite preview --port ${APP_PORT} --strictPort`,
+			url: APP,
+			env: { VITE_ACCOUNTS_URL: ACCOUNTS },
+			reuseExistingServer: REUSE,
 			timeout: 120_000,
 		},
 		// The real account server over SQLite in memory, with a captcha the tests can answer.
-		{ command: "node server/dev.ts", url: "http://localhost:8799", env: { CAPTCHA_WORD: "MUKAPE" }, reuseExistingServer: !process.env.CI, timeout: 20_000 },
+		{ command: "node server/dev.ts", url: ACCOUNTS, env: { CAPTCHA_WORD: "MUKAPE", PORT: String(ACCOUNTS_PORT), ORIGINS: APP }, reuseExistingServer: REUSE, timeout: 20_000 },
 	],
 });

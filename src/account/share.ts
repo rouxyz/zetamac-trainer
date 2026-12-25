@@ -7,7 +7,7 @@ import type { QuestionRecord } from "../core/types";
 import { kvGet, kvSet } from "../data/db";
 import { type SharedGame, sharedGame, sharedStats } from "../engine/share";
 import { startOfDay } from "../engine/trajectory";
-import { data, saveSettings, store } from "../ui/store";
+import { data, saveSettings, store, storedSettings } from "../ui/store";
 import { ACCOUNTS_URL, ApiError, call } from "./api";
 
 export type ShareLevel = "off" | "averages" | "everything";
@@ -88,9 +88,10 @@ async function sendGames(id: string): Promise<void> {
 	const add = games.filter((x) => !there.has(x.g));
 	// A game deleted here is deleted from what was shared.
 	const remove = have.filter((g) => !here.has(g));
-	while ((add.length || remove.length) && store.settings.shareFull && store.settings.shareId === id) {
-		await call("/stats/games", { id, add: nextBatch(add), remove: remove.splice(0, 200) });
-	}
+	const on = () => store.settings.shareFull && store.settings.shareId === id;
+	// First and by themselves: they make room, and must go through even when no more games are taken.
+	while (remove.length && on()) await call("/stats/games", { id, add: [], remove: remove.splice(0, 200) });
+	while (add.length && on()) await call("/stats/games", { id, add: nextBatch(add) });
 }
 
 let running: Promise<void> = Promise.resolve();
@@ -109,6 +110,8 @@ async function shareOnce(force: boolean): Promise<void> {
 	const id = store.settings.shareId;
 	try {
 		await withdraw();
+		// Changed in another tab, or gone with a log-out there: then this tab has no say in it.
+		if ((await storedSettings()).values.shareId !== store.settings.shareId) return;
 		const { shareStats, shareFull, shareId } = store.settings;
 		const last = (await kvGet<string>("sharedOn")) ?? "";
 		if (!shareStats || !shareId || (!force && last === stamp(shareId))) return;

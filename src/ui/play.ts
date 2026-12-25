@@ -6,7 +6,7 @@ import { Game } from "../core/game";
 import { NORMAL, seeded, standardSource } from "../core/generate";
 import { firstStep } from "../core/methods";
 import type { GameSettings, Mode, Question, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
-import { kvSet, saveSession } from "../data/db";
+import { deleteSession, kvAll, kvDelete, kvSet, saveSession, sessionIds } from "../data/db";
 import { fitPace } from "../engine/pace";
 import { detectFatigue } from "../engine/profile";
 import { Sampler } from "../engine/sampler";
@@ -36,7 +36,22 @@ export function setFinishHandler(fn: (f: Finished) => void): void {
 	onFinish = fn;
 }
 
-let current: { game: Game; config: GameConfig; sampler: Sampler | null; raf: number } | null = null;
+interface Playing {
+	game: Game;
+	config: GameConfig;
+	sampler: Sampler | null;
+	raf: number;
+	/** Set while a save of the answers so far is waiting to run. */
+	saving: number;
+}
+let current: Playing | null = null;
+
+/** The answers of a running game so far. One for each game, because two windows can have one each. */
+interface Draft {
+	session: SessionRecord;
+	records: QuestionRecord[];
+}
+const DRAFT = "draft:";
 let wired = false;
 
 function uuid(): string {
@@ -130,7 +145,7 @@ export function startGame(config: GameConfig): void {
 		now: () => performance.now(),
 		wall: () => Date.now(),
 	});
-	current = { game, config, sampler, raf: 0 };
+	current = { game, config, sampler, raf: 0, saving: 0 };
 	game.start();
 	renderQuestion();
 	renderStatus(true);
@@ -190,8 +205,12 @@ function onInput(): void {
 	const c = current;
 	if (!c) return;
 	const input = $<HTMLInputElement>(".g-input");
+	// Keys pressed behind "Paused" do not count, so they must not be left standing in the box either.
+	if (c.game.state === "paused") return void (input.value = c.game.typed);
 	const before = c.game.records.length;
 	const res = c.game.input(input.value);
+	// Time ran out on this very key. The game is over now, so the next tick() has nothing to report.
+	if (res.kind === "ignored" && c.game.state === "over") return end();
 	if (res.kind === "correct") {
 		const r = c.game.records[c.game.records.length - 1];
 		if (c.sampler && c.game.records.length > before) c.sampler.observe(r);
@@ -200,6 +219,7 @@ function onInput(): void {
 		if (c.game.state === "over") return end();
 		renderQuestion();
 		renderStatus();
+		saveDraftSoon(c);
 	} else if (res.kind === "wrong") {
 		if (store.settings.highlightWrong) input.classList.add("wrong");
 		const q = c.game.question;
@@ -225,8 +245,7 @@ function pause(): void {
 	paceAnim?.pause();
 	cancelAnimationFrame(c.raf);
 	$(".g-paused").hidden = false;
-	// Keep what has been answered so far, in case iOS discards the page.
-	void kvSet("draft", draft(c.game, c.config)).catch(() => {});
+	saveDraft(c);
 }
 
 function resume(): void {
@@ -239,8 +258,22 @@ function resume(): void {
 	loop();
 }
 
-function draft(game: Game, config: GameConfig): { session: SessionRecord; records: QuestionRecord[] } {
-	return { session: buildSession(game, config, true), records: [...game.records] };
+/** Keep the answers so far, in case the page never comes back. */
+function saveDraft(c: Playing): void {
+	const draft: Draft = { session: buildSession(c.game, c.config, true), records: [...c.game.records] };
+	void kvSet(DRAFT + draft.session.id, draft).catch(() => {});
+}
+
+/**
+ * The same during a game, because a page that is closed, left or killed may get no chance to: WebKit drops
+ * what it writes while closing. All answers go in each time, so the wait grows with the game: 20 ms after
+ * the first answer, 1 second after 50, and never more than 5.
+ */
+function saveDraftSoon(c: Playing): void {
+	c.saving ||= window.setTimeout(() => {
+		c.saving = 0;
+		if (current === c && c.game.state === "running") saveDraft(c);
+	}, Math.min(5000, c.game.records.length * 20));
 }
 
 function buildSession(game: Game, config: GameConfig, interrupted: boolean): SessionRecord {
@@ -271,7 +304,7 @@ async function persist(session: SessionRecord, records: QuestionRecord[]): Promi
 	for (let attempt = 0; attempt < 3; attempt++) {
 		try {
 			await saveSession(session, records);
-			await kvSet("draft", null).catch(() => {});
+			await kvDelete(DRAFT + session.id).catch(() => {});
 			invalidate();
 			return true;
 		} catch (e) {
@@ -289,7 +322,7 @@ function quit(): void {
 	c.game.finish();
 	if (c.game.records.length === 0) {
 		teardown();
-		void kvSet("draft", null).catch(() => {});
+		void kvDelete(DRAFT + c.game.opts.sessionId).catch(() => {});
 		onFinish({ session: buildSession(c.game, c.config, true), records: [], saved: Promise.resolve(false), config: c.config });
 		return;
 	}
@@ -340,11 +373,18 @@ function wire(): void {
 	gameEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
 	$(".game-close").addEventListener("click", quit);
 	const sign = $(".g-sign");
-	sign.addEventListener("pointerdown", (e) => e.preventDefault());
-	sign.addEventListener("click", () => {
+	const flip = () => {
 		input.value = input.value.startsWith("-") ? input.value.slice(1) : `-${input.value}`;
 		input.focus({ preventScroll: true });
 		onInput();
+	};
+	// At the touch itself. Preventing its default keeps the keyboard open, but WebKit may then send no click.
+	sign.addEventListener("pointerdown", (e) => {
+		e.preventDefault();
+		flip();
+	});
+	sign.addEventListener("click", (e) => {
+		if (e.detail === 0) flip(); // pressed with a key or a screen reader
 	});
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState === "hidden") pause();
@@ -354,12 +394,35 @@ function wire(): void {
 	window.visualViewport?.addEventListener("scroll", syncViewport);
 }
 
-/** On launch: a draft means the app was closed mid-game; keep its answers as an interrupted session. */
-export async function recoverDraft(get: () => Promise<{ session: SessionRecord; records: QuestionRecord[] } | null | undefined>): Promise<boolean> {
-	const d = await get();
-	if (!d || !d.session) return false;
-	if (d.records.length > 0) await saveSession({ ...d.session, interrupted: true }, d.records);
-	await kvSet("draft", null);
-	invalidate();
-	return d.records.length > 0;
+/**
+ * On launch: a draft means the app was closed mid-game, or that the game is still on in another window. Keep its
+ * answers as an interrupted session either way, because that window may never come back. Returns whether there were any.
+ */
+export async function recoverDrafts(): Promise<boolean> {
+	let any = false;
+	for (const [key, draft] of Object.entries(await kvAll())) {
+		if (key !== "draft" && !key.startsWith(DRAFT)) continue; // "draft": from version 1.7.2 and before
+		if ((draft as Draft | null)?.session) any = (await recover(draft as Draft)) || any;
+		await kvDelete(key);
+	}
+	if (any) invalidate();
+	return any;
+}
+
+/**
+ * Syncing relies on a saved game never changing, and this one may still go on. So what there is of it
+ * gets an id of its own, "<game>-<answers>", and saveSession removes it when the whole game is saved.
+ */
+async function recover({ session, records }: Draft): Promise<boolean> {
+	const game = session.id;
+	const n = records.length;
+	const id = `${game}-${n}`;
+	const isPart = (x: string) => x.startsWith(`${game}-`);
+	// Not if the game was saved whole after the draft was written, or this much of it was recovered before.
+	if (n === 0 || (await sessionIds()).some((x) => x === game || (isPart(x) && Number(x.slice(game.length + 1)) >= n))) return false;
+	await saveSession({ ...session, id, interrupted: true }, records.map((r) => ({ ...r, id: `${id}:${r.idx}`, sessionId: id })));
+	// Shorter parts go, and this one too if the other window has saved the whole game just now.
+	const now = await sessionIds();
+	for (const x of now) if (isPart(x) && (x !== id || now.includes(game))) await deleteSession(x);
+	return true;
 }

@@ -21,6 +21,7 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 - Presets: Normal, Easy, Hard, Times tables, Add & subtract, With negatives.
 - Full custom ranges and operations.
 - Durations of 30, 60, 120 or 180 s, or any custom length.
+- New here: a 30-second game is offered first, next to the full one, until you have finished a longer game.
 
 **Progress:**
 - Where you are now, where your practice should have put you, and where you are heading, on one chart.
@@ -48,10 +49,10 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 
 ## Add to the Home Screen
 
-On a phone, the app brings up a short guide with the steps for the browser you are in. Settings → Add to Home Screen always has it too.
+On a phone, once you have played a game, the app brings up a short guide with the steps for the browser you are in. Settings → Add to Home Screen always has it too.
 
 - **Android:** tap **⋮** → **Add to Home screen** → **Install** in Chrome. When the browser allows it, the guide has a button that does it in one tap.
-- **Inside another app** (X, Instagram, TikTok and so on) the guide explains how to open the page in the real browser first.
+- **Inside another app** (X, Instagram, TikTok and so on) the guide explains how to open the page in the real browser first. That browser starts empty: to bring your games, make an account and log in there.
 
 ### iPhone
 
@@ -71,7 +72,7 @@ After the first visit, everything is stored on the device and works with no conn
 | **First visit** | Must be online. |
 | **Updates** | Downloaded the next time the app is opened online. You apply them with one tap, never mid-game. |
 | **No background sync** | iOS does not support background sync for web apps. With an account, syncing happens while the app is open. |
-| **Storage clean-up** | iOS can clear a website's storage under storage pressure. The app requests persistent storage, and Home Screen apps are exempt from Safari's 7-day rule. **Export a backup now and then** anyway. |
+| **Storage clean-up** | iOS can clear a website's storage when the phone is short of space, and Safari deletes the data of a site not used for 7 days of browsing. The app requests persistent storage, and Home Screen apps are exempt from the 7-day rule. **Export a backup now and then** anyway. |
 | **Reinstalling** | Removing the app from the Home Screen deletes its data. |
 
 ## Backup and restore
@@ -93,9 +94,10 @@ npm run server       # account server on this computer, http://localhost:8799 (d
 npm run typecheck
 npm run build        # → dist/
 npm run preview      # serve dist/ at http://localhost:4173 (service worker active)
-npx playwright install chromium   # once, for end-to-end tests
-npm run test:e2e     # builds, serves, runs Playwright (iPhone 15 Pro emulation)
+npx playwright install chromium webkit   # once, for end-to-end tests
+npm run test:e2e     # builds, serves, runs Playwright (iPhone 15 Pro emulation, both browsers)
 npm run check        # everything above
+npm run forecast -- backup.json     # how close the forecasts were to your own games (docs/TESTING.md)
 ```
 
 To test on a phone on the same network, run `npm run build && npx vite preview --host`. Then open `http://<computer-ip>:4173`. Service workers need HTTPS except on localhost, so test offline mode on a deployed HTTPS URL.
@@ -116,7 +118,7 @@ Accounts need the small server in `server/`, which runs on Cloudflare's free pla
 2. Set `ORIGINS` in `wrangler.toml` to the site's address, then run `npx wrangler deploy`. The tables are created on first use.
 3. Put the address it prints in `.env.production` as `VITE_ACCOUNTS_URL=https://…` and rebuild the app. `npm run dev` uses the local server instead.
 
-`MAX_USERS` caps the number of accounts, so strangers cannot use up the free plan. For the same reason, shared data stops growing at half of the free database, and counting stops at 4,000 devices a day (see the limits at the top of `server/accounts.ts`).
+`MAX_USERS` caps the number of accounts, and each account and address can only send so much a day, so strangers cannot easily use up the free plan. For the same reason, shared data stops growing at half of the free database, and counting stops at 4,000 devices a day (see the limits at the top of `server/accounts.ts`).
 
 After deploying, open the URL on your iPhone in Safari and follow the installation steps above.
 
@@ -126,7 +128,7 @@ Your games stay on your device unless you make an account or choose to share the
 
 - **Without an account or sharing,** nothing about your games is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files, and the count below.
 - **Counting players** shows how many people use Zetadrill now, today, this week and this month. While the app is on screen it tells its server so every few minutes, and once more when you leave, with two things: a random number that changes every day, and how many days ago you last opened the app (or that you are new). The number is deleted within two days, and only totals per day are kept. Nothing connects one day to the next, or either to a username or a game. Everyone is counted unless they tap "Leave me out" at the bottom of Settings.
-- **With an account,** games and settings are encrypted on the device before they are uploaded, with a key that comes from your password. The server cannot read them, and it never receives the password. It does store the username, how many games there are, their size, and the order they arrived in. Network addresses are used only to limit how often one address can try things (logging in, or being counted as a new player), as a scrambled value that changes daily.
+- **With an account,** games and settings are encrypted on the device before they are uploaded, with a key that comes from your password. The server cannot read them, and it never receives the password. It does store the username, the day the account was made, the day each device logged in (for as long as it stays logged in, at most a year), how many games there are, their size, and the order they arrived in. For accounts and log-ins from version 1.7.2 or before, it has the exact time instead of the day. Network addresses are used only to limit how much one address can do (signing up, logging in, sending games, sharing, or being counted as a new player), as a scrambled value that changes daily and is a different one for accounts, for sharing and for the count.
 - **Deleting an account** removes all of it from the server at once. Cloudflare, which hosts the server, keeps recovery copies of the database for up to 7 days.
 - **Sharing is optional and off by default.** The app asks once after your first couple of games, and once more a week later if you close the question without answering. Its purpose is to find out which kinds of practice make people faster, and to give new players better forecasts and difficulty. Settings → Help improve Zetadrill shows exactly what each level would send before anything is sent:
   - **Averages:** practice days, how the projected score changed with practice, and the number of answers, average time and accuracy per problem type, all rounded.
