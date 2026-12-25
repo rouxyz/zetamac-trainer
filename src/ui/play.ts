@@ -351,11 +351,18 @@ function wire(): void {
 	gameEl.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
 	$(".game-close").addEventListener("click", quit);
 	const sign = $(".g-sign");
-	sign.addEventListener("pointerdown", (e) => e.preventDefault());
-	sign.addEventListener("click", () => {
+	const flip = () => {
 		input.value = input.value.startsWith("-") ? input.value.slice(1) : `-${input.value}`;
 		input.focus({ preventScroll: true });
 		onInput();
+	};
+	// At the touch itself. Preventing its default keeps the keyboard open, but WebKit may then send no click.
+	sign.addEventListener("pointerdown", (e) => {
+		e.preventDefault();
+		flip();
+	});
+	sign.addEventListener("click", (e) => {
+		if (e.detail === 0) flip(); // pressed with a key or a screen reader
 	});
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState === "hidden") pause();

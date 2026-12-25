@@ -131,6 +131,33 @@ test.describe("interruptions", () => {
 		await again.goto("/#/history");
 		await expect(again.getByRole("link", { name: "interrupted" })).toHaveText(/4$/);
 	});
+
+	test("an app left open overnight shows the new day when it comes back", async ({ page }) => {
+		// Home Screen apps stay in memory for days, so there may be no fresh start to do this.
+		await page.addInitScript(() => {
+			const now = Date.now;
+			(window as any).ahead = 0;
+			Date = class extends Date {
+				constructor(...args: any[]) {
+					super(...((args.length ? args : [now() + (window as any).ahead]) as [number]));
+				}
+				static now = () => now() + (window as any).ahead;
+			} as DateConstructor;
+		});
+		await page.reload();
+		await start(page).click();
+		await answer(page, 2);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("Saved");
+		await page.getByRole("button", { name: "Done" }).click();
+		await expect(page.locator("#app")).toContainText("2 of about 250 answers today");
+		await page.evaluate(() => {
+			(window as any).ahead = 86_400_000;
+			document.dispatchEvent(new Event("visibilitychange"));
+		});
+		await expect(page.locator("#app")).toContainText("Next session", { ignoreCase: true });
+		await expect(page.locator("#app")).not.toContainText("answers today");
+	});
 });
 
 test.describe("keyboard", () => {
@@ -187,6 +214,19 @@ test.describe("keyboard", () => {
 		await opens(page, () => page.locator(".g-score").tap(), "pointerdown");
 		await page.waitForTimeout(400);
 		await expect(page.locator(".g-input")).toBeFocused();
+	});
+
+	test("the ± key works by touch and leaves the answer box focused", async ({ page }) => {
+		await page.goto("/#/play");
+		await page.getByRole("button", { name: "With negatives" }).tap();
+		await start(page).tap();
+		const sign = page.getByRole("button", { name: "Toggle minus sign" });
+		const input = page.locator(".g-input");
+		for (const value of ["-", "", "-"]) {
+			await sign.tap();
+			await expect(input).toHaveValue(value);
+			await expect(input).toBeFocused();
+		}
 	});
 
 	test("putting the app away pauses the game, and one tap carries on where it was", async ({ page }) => {
@@ -293,4 +333,34 @@ test.describe("older or restricted Safari", () => {
 		await expect(page.locator("#overlay .hero")).toHaveText("2");
 		await expect(page.locator("#overlay")).toContainText("Could not save this game");
 	});
+});
+
+test("exporting hands iPhone's share sheet the backup file while the tap still counts, and closing the sheet is not an error", async ({ page }) => {
+	await page.addInitScript(() => {
+		const shared: unknown[] = ((window as any).shared = []);
+		Object.assign(navigator, {
+			canShare: (d: ShareData) => !!d.files?.length,
+			share: async (d: ShareData) => {
+				const active = navigator.userActivation.isActive;
+				const f = d.files![0];
+				shared.push({ active, name: f.name, type: f.type, text: await f.text() });
+				throw new DOMException("Share canceled", "AbortError");
+			},
+		});
+	});
+	let downloads = 0;
+	page.on("download", () => downloads++);
+	await page.goto("/");
+	await start(page).tap();
+	await answer(page, 2);
+	await page.getByRole("button", { name: "End game" }).tap();
+	await expect(page.locator("#overlay")).toContainText("Saved");
+	await page.getByRole("button", { name: "Done" }).tap();
+	await page.goto("/#/settings");
+	await page.getByRole("button", { name: "Export JSON" }).tap();
+	await expect.poll(() => page.evaluate(() => (window as any).shared.length)).toBe(1);
+	const [f] = await page.evaluate(() => (window as any).shared);
+	expect(f).toMatchObject({ active: true, type: "application/json", name: expect.stringMatching(/^zetadrill-backup-[\d-]+\.json$/) });
+	expect(JSON.parse(f.text).questions).toHaveLength(2);
+	expect(downloads).toBe(0);
 });

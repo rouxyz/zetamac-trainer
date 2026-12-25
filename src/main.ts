@@ -51,8 +51,11 @@ function renderTabs(active: string): void {
 }
 
 let routeSeq = 0;
+/** The day the page was last drawn on. */
+let drawnOn = "";
 async function route(): Promise<void> {
 	if (isPlaying()) return;
+	drawnOn = new Date().toDateString();
 	const seq = ++routeSeq;
 	const [, name, sub] = location.hash.replace(/^#/, "").split("/");
 	const view = name || "home";
@@ -121,13 +124,20 @@ async function boot(): Promise<void> {
 	void navigator.storage?.persist?.().catch(() => {});
 	registerSw();
 	startCounting();
-	// Games fetched from the account appear at once, unless that would interrupt something.
-	watchSync(() => {
-		const view = location.hash.replace(/^#\/?/, "").split("/")[0] || "home";
-		const reading = ["home", "progress", "stats", "history", "train"].includes(view);
-		if (reading && !isPlaying() && document.getElementById("overlay")!.hidden) void route();
-		else void data();
+	// Games fetched from the account appear at once.
+	watchSync(refresh);
+	// A Home Screen app can stay open for days, and pages say things about "today".
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "visible" && drawnOn !== new Date().toDateString()) refresh();
 	});
+}
+
+/** Draw the page again with what is new, unless that would interrupt something. */
+function refresh(): void {
+	const view = location.hash.replace(/^#\/?/, "").split("/")[0] || "home";
+	const reading = ["home", "progress", "stats", "history", "train"].includes(view);
+	if (reading && !isPlaying() && document.getElementById("overlay")!.hidden) void route();
+	else void data();
 }
 
 void boot();
