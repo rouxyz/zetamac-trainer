@@ -17,13 +17,28 @@ const LAMBDA = 8;
 const FLOOR_MS = 300;
 const PRIOR = { a: Math.log(1100), b: 0.14 };
 
+/** Features of a problem, of which the fit uses one more: whether it was asked against the pace bar. */
+const FEATURES = 26;
+/**
+ * A usual day-to-day gap between coach sessions and Normal games, as SD of the log time. It is learned from 0,
+ * so that a day or two on which the two happened to differ says little.
+ */
+const GAP_SD = 0.08;
+
+/**
+ * Coach sessions with a pace bar bring back the exact problems the user is slow on, and hurrying costs
+ * slips. Both take time that a Normal game would not, whatever the type of problem.
+ */
+const isPaced = (q: QuestionRecord) => q.targetMs !== undefined;
+const isPlain = (q: QuestionRecord) => q.mode === "standard" || q.mode === "benchmark";
+
 type Item = Pick<Question, "op" | "a" | "b" | "answer" | "difficulty">;
 
 const log2 = (n: number) => Math.log2(Math.max(2, n));
 const flag = (b: boolean) => (b ? 1 : 0);
 
 function features(op: Op, a: number, b: number, answer: number, untimed: boolean): number[] {
-	const f = new Array<number>(26).fill(0);
+	const f = new Array<number>(FEATURES).fill(0);
 	f[0] = flag(untimed);
 	f[1] = String(Math.abs(answer)).length;
 	if (op === "add") {
@@ -68,6 +83,8 @@ export interface PaceModel {
 	w: number[];
 	/** Mean ÷ median time per operation: turns "typical" into "average, slips included". */
 	lift: Record<Op, number>;
+	/** log(time against the pace bar ÷ time for the same problems in a Normal game), for this user. */
+	pacedGap: number;
 	n: number;
 }
 
@@ -112,8 +129,9 @@ export function fitPace(questions: readonly QuestionRecord[], untimed: ReadonlyS
 	);
 	const b = Math.max(0, base.b);
 	const a = base.b >= 0 ? base.a : y.reduce((s, v) => s + v, 0) / Math.max(1, y.length);
-	const X = qs.map((q) => features(q.op, q.a, q.b, q.answer, untimed.has(q.sessionId)));
-	const p = 26;
+	// The last column keeps what the pace bar costs out of the other weights. Predictions leave it out.
+	const X = qs.map((q) => [...features(q.op, q.a, q.b, q.answer, untimed.has(q.sessionId)), flag(isPaced(q))]);
+	const p = FEATURES + 1;
 	const mean = new Array<number>(p).fill(0);
 	const sd = new Array<number>(p).fill(0);
 	for (const r of X) for (let j = 0; j < p; j++) mean[j] += r[j] / X.length;
@@ -129,7 +147,7 @@ export function fitPace(questions: readonly QuestionRecord[], untimed: ReadonlyS
 			for (let k = 0; k <= j; k++) A[j][k] += z[j] * z[k];
 		}
 	});
-	const model: PaceModel = { a, b, mean, sd, w: qs.length ? solve(A, v) : v, lift: { add: 1.12, sub: 1.12, mul: 1.12, div: 1.12 }, n: qs.length };
+	const model: PaceModel = { a, b, mean, sd, w: qs.length ? solve(A, v) : v, lift: { add: 1.12, sub: 1.12, mul: 1.12, div: 1.12 }, pacedGap: 0, n: qs.length };
 	for (const op of ["add", "sub", "mul", "div"] as Op[]) {
 		let got = 0;
 		let want = 0;
@@ -140,7 +158,34 @@ export function fitPace(questions: readonly QuestionRecord[], untimed: ReadonlyS
 		});
 		model.lift[op] = (got + 1.12 * 20 * 1800) / (want + 20 * 1800);
 	}
+	model.pacedGap = pacedGap(model, qs);
 	return model;
+}
+
+/**
+ * How much longer the user takes against the pace bar than in a Normal game, beyond what the types of
+ * problem explain. Only days with both count, so that getting faster over the weeks is not mistaken for it.
+ */
+function pacedGap(m: PaceModel, qs: readonly QuestionRecord[]): number {
+	const days = new Map<string, { paced: QuestionRecord[]; plain: QuestionRecord[] }>();
+	for (const q of qs) {
+		if (!isPaced(q) && !isPlain(q)) continue;
+		const d = new Date(q.shownAt).toDateString();
+		if (!days.has(d)) days.set(d, { paced: [], plain: [] });
+		days.get(d)![isPaced(q) ? "paced" : "plain"].push(q);
+	}
+	const none: ReadonlySet<string> = new Set();
+	let sum = 0;
+	let weight = 1 / GAP_SD ** 2;
+	for (const { paced, plain } of days.values()) {
+		const a = levelOf(m, paced, none);
+		const b = levelOf(m, plain, none);
+		if (!a || !b) continue;
+		const w = 1 / (a.se ** 2 + b.se ** 2);
+		sum += w * (a.log - b.log);
+		weight += w;
+	}
+	return sum / weight;
 }
 
 /** Typical (median) time for this exact problem at the user's average level. */
@@ -154,6 +199,11 @@ export function typicalMs(m: PaceModel, q: Item, untimed = false): number {
 /** Average time including slips and slow ones: what the problem costs in a game. */
 export function averageMs(m: PaceModel, q: Item, untimed = false): number {
 	return typicalMs(m, q, untimed) * m.lift[q.op];
+}
+
+/** Average time to expect for an answer as it was given, against the pace bar or not: what to judge it by. */
+export function expectedMs(m: PaceModel, q: QuestionRecord, untimed: boolean): number {
+	return averageMs(m, q, untimed) * (isPaced(q) ? Math.exp(m.pacedGap) : 1);
 }
 
 // A fixed sample of every problem type stands in for "a Normal game", so the
@@ -197,7 +247,7 @@ export function levelOf(m: PaceModel, qs: readonly QuestionRecord[], untimed: Re
 		const w = weight(q);
 		// Beyond 15 s it is a distraction, not arithmetic.
 		const t = Math.min(15_000, Math.max(FLOOR_MS, q.rtMs!));
-		const e = averageMs(m, q, untimed.has(q.sessionId));
+		const e = expectedMs(m, q, untimed.has(q.sessionId));
 		got += w * t;
 		want += w * e;
 		return { w, t, e };

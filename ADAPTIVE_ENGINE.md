@@ -129,6 +129,8 @@ log(time) = a + b·difficulty + Σ wᵢ·featureᵢ
 
 The features describe the problem: operation, carries or borrows, size of the smaller number, digits to type, times-table family, whether the ones carry over, and so on. The weights are fitted to your answers by ridge regression, which holds them near zero until the data supports them. One more feature marks untimed sessions, so being unhurried is not mistaken for being slow.
 
+**Sessions against the pace bar** take longer than the types of problem explain: they bring back the exact problems you are slow on, and hurrying costs slips. So the app learns your own gap between those sessions and Normal games. It compares them only on days when you played both, so getting faster over the weeks is not mistaken for it. It starts from no gap and moves as such days add up (an SD of 8% **(tunable)**). Your projected score and the points on offer (§6.1) judge those answers by what is usual for you there. A session that goes worse than that still lowers them.
+
 On the history it was developed against, this explained about half of the variation in answer times. The one-line difficulty model explained about a sixth.
 
 ### 5.2 Projected Normal score

@@ -6,7 +6,7 @@
 import { BUCKETS, bucketOf, type Bucket } from "../core/buckets";
 import { clamp, quantile } from "../core/stats";
 import type { QuestionRecord } from "../core/types";
-import { averageMs, bucketTimes, type PaceModel, scoreFor, timedAnswers } from "./pace";
+import { bucketTimes, expectedMs, type PaceModel, scoreFor, timedAnswers } from "./pace";
 import { startOfDay } from "./trajectory";
 
 export interface Leak {
@@ -43,7 +43,7 @@ export function findLeaks(m: PaceModel, questions: readonly QuestionRecord[], un
 	return BUCKETS.map((bucket) => {
 		const qs = by.get(bucket.key) ?? [];
 		const mean = base.get(bucket.key)!;
-		const rel = qs.map((q) => Math.min(15_000, q.rtMs!) / averageMs(m, q, untimed.has(q.sessionId)));
+		const rel = qs.map((q) => Math.min(15_000, q.rtMs!) / expectedMs(m, q, untimed.has(q.sessionId)));
 		let num = PSEUDO;
 		let den = PSEUDO;
 		rel.forEach((r, i) => {
