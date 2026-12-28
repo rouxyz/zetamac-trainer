@@ -1,7 +1,9 @@
 /* Zetadrill. Dark by default, matching the reference screenshot: pure black,
    white system type, grey hairlines. Light theme swaps the tokens. */
 
-:root {
+/* Also on the play screen of someone who has a theme but keeps the plain game (skins/). */
+:root,
+:root:not([data-play-skin]) :is(.game, .game-look) {
 	--bg: #000;
 	--bg-veil: rgb(0 0 0 / 88%); /* not color-mix(): Safari has that only from 16.2 */
 	--bg-bar: rgb(0 0 0 / 92%);
@@ -25,7 +27,8 @@
 	color-scheme: dark;
 }
 
-:root[data-theme="light"] {
+:root[data-theme="light"],
+:root[data-theme="light"]:not([data-play-skin]) :is(.game, .game-look) {
 	--bg: #fff;
 	--bg-veil: rgb(255 255 255 / 88%);
 	--bg-bar: rgb(255 255 255 / 92%);
@@ -82,6 +85,56 @@ button {
 	display: none !important;
 }
 
+/* ---------- People's own pictures (src/ui/pictures.ts) ---------- */
+
+.picture {
+	background-position: center;
+	background-size: cover;
+	pointer-events: none;
+}
+
+#backdrop {
+	position: fixed;
+	inset: 0;
+	height: 100vh;
+	height: 100lvh; /* does not jump as the browser's bars come and go */
+}
+
+#app {
+	position: relative; /* above the picture */
+}
+
+.game > .picture {
+	position: absolute;
+	inset: 0 0 auto;
+	z-index: -1;
+	height: 100vh;
+	height: 100lvh; /* stays put when the keyboard comes up */
+}
+
+/* Text on a picture keeps a rim of the page colour, and grouped things a ground of their own. */
+:root[data-picture] #app,
+.game[data-picture] {
+	text-shadow:
+		0 0 2px var(--bg),
+		0 0 5px var(--bg),
+		0 0 12px var(--bg);
+}
+
+:root[data-picture] :is(.btn, .chip[aria-pressed="true"], .badge, .seg),
+.game[data-picture] .g-input {
+	text-shadow: none;
+}
+
+:root[data-picture] :is(.card, .chart, .scroll-x, .insights) {
+	background: var(--bg-veil);
+	border-radius: 12px;
+}
+
+:root[data-picture] :is(.chart, .scroll-x, .insights) {
+	padding: 10px;
+}
+
 /* ---------- Game screen (mirrors the reference layout) ---------- */
 
 body.playing {
@@ -93,6 +146,7 @@ body.playing {
 }
 
 body.playing #app,
+body.playing #backdrop,
 body.playing #tabs,
 body.playing .update-bar {
 	display: none;
@@ -105,6 +159,8 @@ body.playing .update-bar {
 	top: 0;
 	height: 100dvh; /* replaced by visualViewport height while the keyboard is open */
 	background: var(--bg);
+	color: var(--fg);
+	font-family: var(--font);
 	display: flex;
 	flex-direction: column;
 	z-index: 10;
@@ -571,6 +627,7 @@ button.item {
 	line-height: 1;
 	font-variant-numeric: tabular-nums;
 	letter-spacing: -1px;
+	margin-top: 8px;
 }
 
 .field {

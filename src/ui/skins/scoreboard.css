@@ -1,0 +1,161 @@
+/* Scoreboard: a village cricket ground. Green planks and painted tin plates on hooks. */
+
+@font-face { font-family: "Big Shoulders"; font-weight: 400 900; font-display: swap; src: url("../fonts/big-shoulders-800.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 400 500; font-display: swap; src: url("../fonts/barlow-500.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600 800; font-display: swap; src: url("../fonts/barlow-700.woff2") format("woff2"); }
+
+:root[data-skin="scoreboard"],
+[data-for="scoreboard"] {
+	--bg: #144434;
+	--bg-veil: rgb(14 52 40 / 92%);
+	--bg-bar: #0d3226;
+	--fg: #fdfdf5;
+	--fg2: #b4d2c3;
+	--fg3: #86ab99;
+	--surface: #1b5441;
+	--surface2: #0d3226;
+	--line: #2f6b56;
+	--input-line: #b4d2c3;
+	--accent: #ffe08a;
+	--good: #a6eba0;
+	--bad: #ffa294;
+	--warn: #ffe08a;
+	--close-bg: #0b0f0d;
+	--close-fg: #fdfdf5;
+	--btn-bg: #fdfdf5;
+	--btn-fg: #0b0f0d;
+	--font: "Barlow", "Avenir Next Condensed", -apple-system, sans-serif;
+	--display: "Big Shoulders", "Avenir Next Condensed", Impact, sans-serif;
+	--display-w: 800;
+	--ground: linear-gradient(90deg, rgb(0 0 0 / 26%) 2px, rgb(255 255 255 / 6%) 2px 3px, transparent 3px); /* planks */
+	--ground-size: 78px 100%;
+	--b-radius: 3px;
+	--b-clip: none;
+	--b-press: rotate(-0.6deg) translateY(1px); /* it hangs from two hooks */
+	--b1-ink: #0b0f0d;
+	--b1-fill: radial-gradient(circle at 14px 9px, #144434 2.6px, transparent 3.2px), radial-gradient(circle at calc(100% - 14px) 9px, #144434 2.6px, transparent 3.2px), #fdfdf5;
+	--b1-border: 0;
+	--b1-shadow: 0 3px 0 rgb(0 0 0 / 45%);
+	--b2-ink: #fdfdf5;
+	--b2-fill: radial-gradient(circle at 11px 8px, #2f6b56 2.2px, transparent 2.8px), radial-gradient(circle at calc(100% - 11px) 8px, #2f6b56 2.2px, transparent 2.8px), #0b0f0d;
+	--b2-border: 0;
+	--b2-shadow: 0 3px 0 rgb(0 0 0 / 40%);
+	color-scheme: dark;
+}
+
+:root[data-skin="scoreboard"] .chart {
+	--series-1: #fdfdf5;
+	--series-2: #ffb35c;
+}
+
+[data-skin="scoreboard"] :is(h1, h2) {
+	font-size: 26px;
+	letter-spacing: 0.2px;
+}
+
+[data-skin="scoreboard"] .home > h1 {
+	font-size: 34px;
+}
+
+[data-skin="scoreboard"] .btn {
+	font-size: 20px;
+}
+
+[data-skin="scoreboard"] .btn.big {
+	min-height: 68px;
+	font-size: 34px;
+}
+
+[data-skin="scoreboard"] .card {
+	border: 0;
+	border-radius: 0;
+	background: var(--surface2);
+}
+
+[data-skin="scoreboard"] .chip {
+	border-radius: 3px;
+	border-color: transparent;
+	background: #0b0f0d;
+	color: #fdfdf5;
+	font-weight: 700;
+}
+
+[data-skin="scoreboard"] .chip[aria-pressed="true"] {
+	background: #fdfdf5;
+	color: #0b0f0d;
+}
+
+[data-skin="scoreboard"] #tabs a[aria-current="page"]::before {
+	content: "";
+	position: absolute;
+	inset: 5px 9% 4px;
+	z-index: -1;
+	border-radius: 3px;
+	background: #0b0f0d;
+}
+
+.board {
+	padding: 14px 16px 16px;
+	border: 3px solid #fdfdf5;
+	background: #0d3226;
+}
+
+.board-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 10px;
+	color: #fdfdf5;
+	font-size: 22px;
+	font-weight: 700;
+}
+
+.board-main {
+	margin-top: 0;
+	font-size: 27px;
+}
+
+.plates {
+	display: flex;
+	gap: 5px;
+}
+
+.plates .digit,
+[data-skin="scoreboard"] #overlay .digit {
+	position: relative;
+	width: 38px;
+	padding: 9px 0 3px;
+	border-radius: 2px;
+	background: radial-gradient(circle at 50% 6px, #0d3226 2px, transparent 2.6px), linear-gradient(#262c29, #0b0f0d 60%);
+	box-shadow: 0 2px 0 rgb(0 0 0 / 50%);
+	color: #fdfdf5;
+	font-family: var(--display);
+	font-size: 36px;
+	font-weight: 800;
+	line-height: 1;
+	text-align: center;
+}
+
+.board-main .digit {
+	width: 66px;
+	padding: 14px 0 6px;
+	font-size: 76px;
+}
+
+[data-skin="scoreboard"] #overlay .hero {
+	display: flex;
+	justify-content: center;
+	gap: 7px;
+}
+
+[data-skin="scoreboard"] #overlay .digit {
+	width: 84px;
+	padding: 16px 0 8px;
+	font-size: 100px;
+	letter-spacing: 0;
+}
+
+/* The play screen, if it matches */
+
+[data-play-skin][data-skin="scoreboard"] .g-input { border-color: transparent; background: #0b0f0d; }

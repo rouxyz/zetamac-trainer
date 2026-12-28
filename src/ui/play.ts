@@ -10,7 +10,7 @@ import { deleteSession, kvAll, kvDelete, kvSet, saveSession, sessionIds } from "
 import { fitPace } from "../engine/pace";
 import { detectFatigue } from "../engine/profile";
 import { Sampler } from "../engine/sampler";
-import { APP_VERSION, challengeShift, invalidate, store } from "./store";
+import { APP_VERSION, applyTheme, challengeShift, invalidate, store } from "./store";
 
 export interface GameConfig {
 	mode: Mode;
@@ -117,6 +117,7 @@ export function startGame(config: GameConfig): void {
 	const input = $<HTMLInputElement>(".g-input");
 	document.getElementById("overlay")!.hidden = true;
 	document.body.classList.add("playing");
+	applyTheme(true);
 	el.hidden = false;
 	input.value = "";
 	input.classList.remove("wrong");
@@ -349,6 +350,7 @@ function teardown(): void {
 	input.blur();
 	$("#game").hidden = true;
 	document.body.classList.remove("playing");
+	applyTheme();
 }
 
 function wire(): void {

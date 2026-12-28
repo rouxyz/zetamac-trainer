@@ -1,0 +1,155 @@
+/* Soroban: a Japanese abacus. Red lacquer, ebony and boxwood beads. */
+
+@font-face { font-family: "Zen Antique"; font-weight: 400 800; font-display: swap; src: url("../fonts/zen-antique-400.woff2") format("woff2"); }
+
+:root[data-skin="soroban"],
+[data-for="soroban"] {
+	--bg: #741322;
+	--bg-veil: rgb(96 14 27 / 90%);
+	--bg-bar: #1d0d0c;
+	--fg: #fbeed8;
+	--fg2: #e3b6a4;
+	--fg3: #c08a7c;
+	--surface: #8a1c2d;
+	--surface2: #4d0b16;
+	--line: #9c3a45;
+	--input-line: #e0a95c;
+	--accent: #f2c27c;
+	--good: #b9e3a4;
+	--bad: #ffb09a;
+	--warn: #ffd983;
+	--close-bg: #1d0d0c;
+	--close-fg: #fbeed8;
+	--btn-bg: #dba35a;
+	--btn-fg: #2a1108;
+	--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+	--display: "Zen Antique", "Hiragino Mincho ProN", Georgia, serif;
+	--display-w: 400;
+	--ground: radial-gradient(110% 460px at 50% 0, rgb(255 110 100 / 24%), transparent);
+	--ground-size: 100% 100%;
+	--b-radius: 4px;
+	--b-clip: polygon(15px 0, calc(100% - 15px) 0, 100% 50%, calc(100% - 15px) 100%, 15px 100%, 0 50%); /* a bead from the side */
+	--b-press: translateY(2px);
+	--b1-ink: #2a1108;
+	--b1-fill: linear-gradient(#f0c485, #e2ad66 46%, #c98c45 52%, #b37633);
+	--b1-border: 0;
+	--b1-shadow: none;
+	--b2-ink: #fbeed8;
+	--b2-fill: linear-gradient(#4a2722, #35191a 46%, #210e0d 52%, #180908);
+	--b2-border: 0;
+	--b2-shadow: none;
+	color-scheme: dark;
+}
+
+:root[data-skin="soroban"] .chart {
+	--series-1: #f2c27c;
+	--series-2: #8fd0c8;
+}
+
+[data-skin="soroban"] h2 {
+	font-size: 23px;
+}
+
+[data-skin="soroban"] .card {
+	border: 0;
+	border-radius: 3px;
+	background: #5b0d1a;
+	box-shadow: inset 0 0 0 1px #8f2a38;
+}
+
+[data-skin="soroban"] .chip {
+	padding: 0 20px;
+	border-color: transparent;
+}
+
+[data-skin="soroban"] .chip::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	background: var(--b2-fill);
+	clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 50%, calc(100% - 11px) 100%, 11px 100%, 0 50%);
+}
+
+[data-skin="soroban"] .chip[aria-pressed="true"] {
+	background: none;
+}
+
+[data-skin="soroban"] .chip[aria-pressed="true"]::before {
+	background: var(--b1-fill);
+}
+
+/* The bar is the beam, and the page you are on has its bead up against it */
+[data-skin="soroban"] #tabs {
+	border-top: 5px solid #3a1c17;
+}
+
+[data-skin="soroban"] #tabs a[aria-current="page"] {
+	color: var(--accent);
+}
+
+[data-skin="soroban"] #tabs a[aria-current="page"]::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	width: 34px;
+	height: 9px;
+	background: var(--b1-fill);
+	clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
+}
+
+.abacus svg {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.ab-frame { fill: #5e0c19; stroke: #1d0d0c; stroke-width: 11; }
+.ab-rod { stroke: #d9b98c; stroke-width: 3; }
+.ab-beam { fill: #1d0d0c; }
+.ab-dot { fill: #fbeed8; }
+.ab-up { fill: #a9713a; }
+.ab-down { fill: #7a4a20; }
+.ab-bead.on .ab-up { fill: #f3c98c; }
+.ab-bead.on .ab-down { fill: #cf9148; }
+
+.abacus-notes {
+	display: flex;
+	justify-content: space-between;
+	margin-top: 10px;
+	color: var(--fg2);
+	font-size: 15px;
+}
+
+.abacus-notes b {
+	color: var(--fg);
+	font-family: var(--display);
+	font-size: 26px;
+	font-weight: 400;
+}
+
+[data-skin="soroban"] #overlay .hero {
+	font-size: 76px;
+}
+
+[data-skin="soroban"] #overlay .abacus {
+	max-width: 210px;
+	margin: 12px auto 0;
+}
+
+/* The play screen, if it matches */
+
+[data-play-skin][data-skin="soroban"] .g-input { background: #1d0d0c; }
+
+@media (min-width: 900px) {
+	[data-skin="soroban"] #tabs {
+		border-right: 5px solid #3a1c17;
+	}
+
+	[data-skin="soroban"] #tabs a[aria-current="page"]::before {
+		top: auto;
+		right: -14px;
+		width: 26px;
+		height: 16px;
+	}
+}

@@ -5,7 +5,7 @@ import { methodFor } from "../../core/methods";
 import { fmtPct, fmtSec } from "../../core/stats";
 import type { Coach } from "../../engine/coach";
 import { DAY_MS, MIN_ANSWERS, startOfDay, type Track, type Trajectory, type WeekGoal } from "../../engine/trajectory";
-import { trajectoryChart } from "../charts";
+import { numberLine, trajectoryChart } from "../charts";
 import { chips, fmtDate, h, mount } from "../dom";
 import { data, invalidate, saveSettings, store } from "../store";
 
@@ -29,6 +29,7 @@ export function trackNote(t: Trajectory): string {
 }
 
 export function compareRow(t: Trajectory): HTMLElement {
+	if (store.settings.skin !== "classic") return numberLine(t.form.mid, t.expected?.mid ?? null, t.week?.target ?? null);
 	const cell = (v: string, k: string, muted = false) => h("div", null, h("div", { class: muted ? "v muted" : "v" }, v), h("div", { class: "k" }, k));
 	return h(
 		"div",

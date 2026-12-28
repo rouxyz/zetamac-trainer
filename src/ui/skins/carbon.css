@@ -1,0 +1,163 @@
+/* Carbon copy: blue carbon paper, and pink slips typed on a typewriter. */
+
+@font-face { font-family: "Courier Prime"; font-weight: 400 800; font-display: swap; src: url("../fonts/courier-prime-700.woff2") format("woff2"); }
+
+:root[data-skin="carbon"],
+[data-for="carbon"] {
+	--bg: #2c3aad;
+	--bg-veil: rgb(36 48 148 / 92%);
+	--bg-bar: #222e92;
+	--fg: #f6f4ff;
+	--fg2: #c6ccff;
+	--fg3: #9aa4f0;
+	--surface: #3846bd;
+	--surface2: #1f2a86;
+	--line: #4f5cce;
+	--input-line: #f7c6d4;
+	--accent: #ffc9d9;
+	--good: #a4f2c4;
+	--bad: #ffb4a4;
+	--warn: #ffe39a;
+	--close-bg: #f7c6d4;
+	--close-fg: #222e92;
+	--btn-bg: #f7c6d4;
+	--btn-fg: #222e92;
+	--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+	--display: "Courier Prime", "Courier New", monospace;
+	--display-w: 700;
+	--ground: linear-gradient(rgb(255 255 255 / 4%) 1px, transparent 1px);
+	--ground-size: 100% 3px;
+	--b-radius: 2px;
+	--b-clip: none;
+	--b-press: translate(3px, 3px); /* the sheets line up */
+	--b1-ink: #222e92;
+	--b1-fill: #f9cbd8;
+	--b1-border: 0;
+	--b1-shadow: 4px 4px 0 -1px #fff3b8, 4px 4px 0 0 #222e92, 8px 8px 0 -2px #fff;
+	--b2-ink: #f6f4ff;
+	--b2-fill: #2c3aad;
+	--b2-border: 1.5px solid #c6ccff;
+	--b2-shadow: 3px 3px 0 #2c3aad, 3px 3px 0 1.5px #c6ccff;
+	color-scheme: dark;
+}
+
+:root[data-skin="carbon"] .chart {
+	--series-1: #ffc9d9;
+	--series-2: #ffe066;
+}
+
+[data-skin="carbon"] h1 {
+	font-size: 27px;
+}
+
+[data-skin="carbon"] .card {
+	border: 0;
+	border-left: 2px dashed var(--fg2); /* torn off its stub */
+	border-radius: 0;
+}
+
+[data-skin="carbon"] .btn.big {
+	width: calc(100% - 8px);
+}
+
+[data-skin="carbon"] .chip {
+	border-radius: 0;
+	border: 1.5px solid var(--fg3);
+	font-family: var(--display);
+	font-weight: 700;
+}
+
+[data-skin="carbon"] .chip[aria-pressed="true"] {
+	background: #f9cbd8;
+	color: #222e92;
+}
+
+/* The page you are on is the slip pulled up out of the pad */
+[data-skin="carbon"] #tabs a[aria-current="page"] {
+	color: #222e92;
+}
+
+[data-skin="carbon"] #tabs a[aria-current="page"]::before {
+	content: "";
+	position: absolute;
+	inset: -7px 7% 0;
+	z-index: -1;
+	background: #f9cbd8;
+}
+
+.slip {
+	position: relative;
+	margin: 4px 10px 28px 0;
+}
+
+/* The copies underneath */
+.slip::before,
+.slip::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: #fff;
+	transform: translate(10px, 9px);
+}
+
+.slip::after {
+	background: #fff0ae;
+	transform: translate(5px, 5px);
+}
+
+.slip-paper {
+	position: relative;
+	z-index: 1;
+	padding: 20px 20px 14px;
+	/* holes along the top, where it was in the pad */
+	background: radial-gradient(circle at 50% 50%, #fff0ae 3.4px, transparent 4px) 4px 3px / 20px 11px repeat-x, #f9cbd8;
+	color: #222e92;
+	font-family: var(--display);
+	font-weight: 700;
+}
+
+.slip-row {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: 17px;
+	line-height: 1.6;
+}
+
+.slip-row i {
+	flex: 1;
+	border-bottom: 2px dotted #7f86c9;
+}
+
+.slip-main {
+	line-height: 1;
+	margin: 4px 0 8px;
+}
+
+.slip-main > :last-child {
+	font-size: 84px;
+	letter-spacing: -3px;
+}
+
+[data-skin="carbon"] #overlay .hero {
+	width: fit-content;
+	margin: 14px auto 0;
+	padding: 22px 34px 8px;
+	background: #f9cbd8;
+	box-shadow: 5px 5px 0 #fff0ae, 10px 9px 0 #fff;
+	color: #222e92;
+	font-size: 96px;
+	letter-spacing: -4px;
+}
+
+/* The play screen, if it matches */
+
+[data-play-skin][data-skin="carbon"] .g-input { border-color: transparent; border-radius: 0; background: #f9cbd8; color: #222e92; caret-color: #222e92; }
+[data-play-skin][data-skin="carbon"] .g-input.wrong { color: #b3121f; }
+[data-play-skin][data-skin="carbon"] .g-input::placeholder { color: #6a72bd; }
+
+@media (min-width: 900px) {
+	[data-skin="carbon"] #tabs a[aria-current="page"]::before {
+		inset: 0 -14px 0 0;
+	}
+}

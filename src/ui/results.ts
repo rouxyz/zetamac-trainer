@@ -4,6 +4,7 @@
 import { fmtPct, fmtSec, median } from "../core/stats";
 import { coachInsights, type Insight, sessionReport } from "../engine/insights";
 import { h, mount } from "./dom";
+import { bigNumber, soroban } from "./readout";
 import { coachProgress, gettingStarted, lookSection, otherGame, scoreLine } from "./firstGames";
 import { mayNotKeep } from "./install";
 import { type Finished, planConfig, startGame } from "./play";
@@ -59,7 +60,8 @@ export function showResults(f: Finished, onClose: () => void): void {
 				"div",
 				{ style: "margin:36px 0 24px; text-align:center" },
 				h("div", { class: "muted" }, session.label),
-				h("div", { class: "hero", style: "margin-top:8px" }, String(session.score)),
+				bigNumber(session.score),
+				store.settings.skin === "soroban" ? h("div", { class: "abacus" }, soroban(session.score, 3)) : null,
 				h("div", { class: "muted small", style: "margin-top:6px" }, session.durationSec === null ? "correct" : "score"),
 				first ? line : null,
 			),

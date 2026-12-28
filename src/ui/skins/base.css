@@ -1,0 +1,549 @@
+/* The themes (skins.ts). Classic has no data-skin, so nothing here touches it except the
+   theme picker itself. What the themes share is here. Each has a file in skins/ that sets
+   the names below and draws whatever needs more than a value.
+
+   --display, --display-w   lettering for headings, numbers and buttons
+   --ground, --ground-size  pattern on the page
+   --b1-…  main buttons     --b2-…  other buttons     --b-…  both */
+
+/* ---------- Colours, lettering and buttons ---------- */
+
+[data-for="classic"] {
+	--bg: #000;
+	--fg: #fff;
+	--fg2: #8e8e93;
+	--display: var(--font);
+	--display-w: 600;
+	--ground: none;
+	--b1-ink: #000;
+	--b1-fill: #fff;
+	--b1-border: 0;
+	--b1-shadow: none;
+	--b-radius: 10px;
+	--b-clip: none;
+}
+
+/* ---------- Pages ---------- */
+
+:root[data-skin],
+[data-skin] body {
+	background-color: var(--bg);
+	background-image: var(--ground);
+	background-position: var(--ground-x, 0) 0;
+	background-size: var(--ground-size, auto);
+}
+
+:root[data-skin] {
+	background-image: none;
+}
+
+[data-skin] h1 {
+	font-family: var(--display);
+	font-weight: var(--display-w);
+	font-size: 28px;
+	line-height: 1.1;
+	letter-spacing: 0;
+}
+
+[data-skin] h2 {
+	margin: 36px 0 10px;
+	font-family: var(--display);
+	font-weight: var(--display-w);
+	font-size: 21px;
+	line-height: 1.2;
+	text-transform: none;
+	letter-spacing: 0;
+	color: var(--fg);
+}
+
+[data-skin] h3 {
+	font-size: 18px;
+	line-height: 1.25;
+}
+
+[data-skin] .small {
+	font-size: 14px;
+}
+
+[data-skin] :is(.tile .v, .compare .v, .lead, .hero, .brand) {
+	font-family: var(--display);
+	font-weight: var(--display-w);
+}
+
+[data-skin] .tile {
+	background: none;
+}
+
+[data-skin] .tiles {
+	gap: 0;
+	background: none;
+}
+
+[data-skin] .beta {
+	font-family: var(--font);
+	font-size: 13px;
+	letter-spacing: 0;
+}
+
+[data-skin] .card {
+	padding: 16px;
+	border: 1px solid var(--line);
+	background: var(--surface);
+}
+
+[data-skin] :is(a, button, input, select, summary):focus-visible,
+.skin-card:focus-visible {
+	outline: 3px solid var(--accent);
+	outline-offset: 3px;
+}
+
+[data-skin] :is(.switch, input[type="range"]) {
+	accent-color: var(--accent);
+}
+
+[data-skin] :is(details > summary, .link) {
+	font-weight: 600;
+}
+
+[data-skin] #app a:not([class]) {
+	color: var(--accent);
+}
+
+[data-skin] #overlay {
+	background-image: var(--ground);
+	background-size: var(--ground-size, auto);
+}
+
+/* ---------- Buttons ---------- */
+
+/* The shape is drawn behind the words, so that a cut-out one does not cut off the focus ring. */
+:is([data-skin], .skin-card) .btn {
+	position: relative;
+	isolation: isolate;
+	border: 0;
+	border-radius: var(--b-radius);
+	background: none;
+	color: var(--b2-ink);
+	font-family: var(--display);
+	font-weight: var(--display-w);
+	font-size: 17px;
+	line-height: 1.15;
+}
+
+:is([data-skin], .skin-card) .btn::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border: var(--b2-border);
+	border-radius: var(--b-radius);
+	background: var(--b2-fill);
+	box-shadow: var(--b2-shadow);
+	clip-path: var(--b-clip);
+}
+
+:is([data-skin], .skin-card) .btn.primary {
+	color: var(--b1-ink);
+}
+
+:is([data-skin], .skin-card) .btn.primary::before {
+	border: var(--b1-border);
+	background: var(--b1-fill);
+	box-shadow: var(--b1-shadow);
+}
+
+[data-skin] .btn:active:not(:disabled) {
+	transform: var(--b-press);
+}
+
+[data-skin] .btn.big {
+	min-height: 64px;
+	font-size: 24px;
+}
+
+[data-skin] .btn.small {
+	min-height: 42px;
+	padding: 0 20px;
+	font-size: 16px;
+}
+
+[data-skin] .btn.quiet::before {
+	content: none;
+}
+
+[data-skin] .btn.quiet {
+	color: var(--fg2);
+}
+
+[data-skin] .btn.danger {
+	color: var(--bad);
+}
+
+[data-skin] .sheet .btn:not(.primary) {
+	background: none;
+}
+
+[data-skin] .option {
+	font-family: var(--font);
+}
+
+[data-skin] .option::before {
+	border-radius: 10px;
+	clip-path: none;
+}
+
+[data-skin] .option .muted {
+	color: inherit;
+	opacity: 0.8;
+}
+
+/* Choices */
+[data-skin] .chip {
+	position: relative;
+	isolation: isolate;
+	min-height: 42px;
+	padding: 0 16px;
+	border-color: var(--line);
+	font-size: 16px;
+}
+
+[data-skin] .chip[aria-pressed="true"] {
+	border-color: transparent;
+	background: var(--btn-bg);
+	color: var(--btn-fg);
+}
+
+/* ---------- The bar with the pages ---------- */
+
+[data-skin] #tabs {
+	border-top: 1px solid var(--line);
+	backdrop-filter: none;
+	-webkit-backdrop-filter: none;
+}
+
+[data-skin] #tabs a {
+	position: relative;
+	font-size: 11.5px;
+	font-weight: 600;
+}
+
+[data-skin] #tabs a[aria-current="page"] {
+	color: var(--fg);
+}
+
+/* ---------- Home ---------- */
+
+[data-skin] .home > h1 {
+	display: flex;
+	align-items: center;
+	height: 48px;
+	margin: 0 0 6px;
+}
+
+.readout {
+	margin-bottom: 20px;
+}
+
+.digit {
+	display: inline-block;
+}
+
+[data-skin] .home-start .muted {
+	font-size: 15px;
+}
+
+/* A number line for you, where you should be and the goal */
+.number-line {
+	margin: 0 0 4px;
+	font-family: var(--font);
+}
+
+.nl-line {
+	stroke: var(--fg);
+	stroke-width: 2;
+	stroke-linecap: round;
+}
+
+.nl-tick {
+	stroke: var(--fg);
+	stroke-width: 1.2;
+}
+
+.nl-num {
+	fill: var(--fg2);
+	font-size: 12px;
+}
+
+.nl-label {
+	fill: var(--fg);
+	font-size: 13.5px;
+	font-weight: 600;
+}
+
+.nl-label.you {
+	font-family: var(--display);
+	font-size: 24px;
+	font-weight: var(--display-w);
+}
+
+.nl-you {
+	fill: var(--series-1);
+}
+
+.nl-hang {
+	stroke: var(--fg2);
+	stroke-width: 1.2;
+}
+
+.nl-dot {
+	fill: var(--series-2);
+	stroke: var(--bg);
+	stroke-width: 1.5;
+}
+
+.nl-dot.goal {
+	fill: var(--fg);
+}
+
+/* ---------- The play screen, for those who want it to match ----------
+   Same places, same sizes: only colours and lettering differ. */
+
+[data-play-skin] :is(.game, .game-look) {
+	background-color: var(--bg);
+	background-image: var(--ground);
+	background-size: var(--ground-size, auto);
+}
+
+[data-play-skin] .game .brand,
+[data-play-skin] :is(.game, .game-look) :is(.g-problem, .g-input, .mini-play b) {
+	font-family: var(--display);
+	font-weight: var(--display-w);
+}
+
+/* ---------- Settings: the theme picker and the pictures (Classic too) ---------- */
+
+.skins {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	gap: 12px;
+}
+
+.skin-card {
+	display: flex;
+	flex-direction: column;
+	padding: 0 0 12px;
+	overflow: hidden;
+	border: 1px solid var(--line);
+	border-radius: 14px;
+	background: var(--bg);
+	color: var(--fg);
+	text-align: left;
+	text-shadow: none;
+}
+
+.skin-card[aria-pressed="true"] {
+	box-shadow: 0 0 0 2px var(--page, #000), 0 0 0 5px var(--picked, #338ced);
+}
+
+.skin-sample {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	height: 84px;
+	padding: 0 14px;
+	background-color: var(--bg);
+	background-image: var(--ground);
+	background-size: var(--ground-size, auto);
+}
+
+.skin-number {
+	font-family: var(--display);
+	font-size: 40px;
+	font-weight: var(--display-w);
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.skin-card .btn {
+	min-height: 38px;
+	padding: 0 16px;
+	font-size: 16px;
+}
+
+.skin-name {
+	padding: 10px 14px 0;
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.skin-note {
+	padding: 2px 14px 0;
+	color: var(--fg2);
+	font-size: 13px;
+	line-height: 1.35;
+}
+
+.pictures {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 16px;
+}
+
+.picture-box {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	align-items: flex-start;
+}
+
+.picture-box .row {
+	gap: 4px 8px;
+}
+
+.mini {
+	position: relative;
+	isolation: isolate;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	width: 100%;
+	aspect-ratio: 1;
+	overflow: hidden;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background-color: var(--bg);
+	background-image: var(--ground, none);
+	background-size: var(--ground-size, auto);
+	color: var(--fg);
+	text-shadow: 0 0 2px var(--bg), 0 0 6px var(--bg);
+}
+
+/* A plain play screen has no pattern either */
+:root:not([data-play-skin]) .game-look {
+	--ground: none;
+}
+
+.mini .picture {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+}
+
+.mini b {
+	font-size: 22px;
+	font-weight: 500;
+}
+
+.mini small {
+	font-size: 11px;
+	font-weight: 700;
+}
+
+.mini-start {
+	width: 70%;
+	padding: 7px 0;
+	border-radius: 7px;
+	background: var(--btn-bg);
+	color: var(--btn-fg);
+	font-size: 13px;
+	font-weight: 600;
+	text-align: center;
+	text-shadow: none;
+}
+
+.mini-input {
+	width: 62px;
+	height: 20px;
+	border: 1px solid var(--input-line);
+	border-radius: 4px;
+	background: var(--bg);
+}
+
+.slider {
+	width: 100%;
+	font-size: 14px;
+}
+
+.slider input {
+	display: block;
+	width: 100%;
+	height: 34px;
+	margin: 0;
+}
+
+/* ---------- Wide screens: the pages in a column on the left, Home in two ---------- */
+
+@media (min-width: 900px) {
+	[data-skin] body:not(.playing) {
+		padding: 0 0 0 208px;
+	}
+
+	[data-skin] #app {
+		max-width: 1040px;
+		padding-inline: 32px;
+	}
+
+	[data-skin] #app > :not(.home) {
+		max-width: 640px;
+	}
+
+	[data-skin] #tabs {
+		top: 0;
+		right: auto;
+		flex-direction: column;
+		justify-content: flex-start;
+		width: 208px;
+		padding: 26px 14px;
+		border-top: 0;
+		border-right: 1px solid var(--line);
+		gap: 4px;
+	}
+
+	[data-skin] #tabs a {
+		flex: none;
+		flex-direction: row;
+		justify-content: flex-start;
+		gap: 12px;
+		height: 48px;
+		padding: 0 16px;
+		font-size: 16px;
+	}
+
+	[data-skin] #tabs a[aria-current="page"]::before {
+		inset-inline: 0;
+	}
+
+	[data-skin] .home {
+		display: grid;
+		grid-template-columns: minmax(0, 400px) minmax(0, 1fr);
+		grid-template-rows: auto auto auto 1fr;
+		column-gap: 64px;
+	}
+
+	[data-skin] .home > * {
+		grid-column: 1;
+	}
+
+	[data-skin] .home > h1 {
+		grid-column: 1 / -1;
+	}
+
+	[data-skin] .home > .home-more {
+		grid-column: 2;
+		grid-row: 2 / -1;
+	}
+
+	[data-skin] .home-more > :first-child :is(h2, a) {
+		margin-top: 0;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin] .btn,
+	[data-skin] .btn::before {
+		transition: transform 0.09s ease-out;
+	}
+}

@@ -7,12 +7,23 @@ import type { GameSettings, QuestionRecord, SessionPlan, SessionRecord } from ".
 import { allQuestions, allSessions, bulkPut, kvGet, kvRead, kvUpdate } from "../data/db";
 import { buildCoach, type Coach, recommend } from "../engine/coach";
 import { buildProfile, detectFatigue, type Profile } from "../engine/profile";
+import { type SkinId, skinOf } from "./skins";
 
 export type Theme = "dark" | "light" | "system";
 export type Challenge = "gentle" | "standard" | "hard";
 
 export interface AppSettings {
+	/** Dark or light, for the Classic look. */
 	theme: Theme;
+	/** The look of the pages (skins.ts). */
+	skin: SkinId;
+	/** Whether the play screen follows it. If not, it stays Classic. */
+	playSkin: boolean;
+	/** How strongly the person's own pictures show, in % (pictures.ts). */
+	homeOpacity: number;
+	playOpacity: number;
+	/** Show the picture for Home on the other pages too. */
+	pictureEverywhere: boolean;
 	game: GameSettings;
 	presetId: string | null;
 	highlightWrong: boolean;
@@ -34,6 +45,11 @@ export interface AppSettings {
 
 export const DEFAULT_SETTINGS: AppSettings = {
 	theme: "dark",
+	skin: "classic",
+	playSkin: false,
+	homeOpacity: 40,
+	playOpacity: 30,
+	pictureEverywhere: false,
 	game: NORMAL,
 	presetId: "normal",
 	highlightWrong: true,
@@ -46,6 +62,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	shareId: "",
 	countMe: true,
 };
+
+/** How the app looks stays with the device: the pictures do too, and a phone and a laptop differ. */
+const LOOKS: ReadonlySet<string> = new Set<keyof AppSettings>(["theme", "skin", "playSkin", "homeOpacity", "playOpacity", "pictureEverywhere"]);
 
 export const APP_VERSION = __APP_VERSION__;
 export const IS_BETA = APP_VERSION.endsWith("-beta");
@@ -98,7 +117,7 @@ export async function saveSettings(changed = false): Promise<void> {
 	applyTheme();
 	const now = structuredClone(store.settings);
 	const mine = Object.fromEntries(Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k as keyof AppSettings])));
-	const shared = changed || Object.keys(mine).some((k) => k !== "theme");
+	const shared = changed || Object.keys(mine).some((k) => !LOOKS.has(k));
 	await kvUpdate(["settings", "settingsAt"], ([old, at]) => ({
 		settings: { ...complete(old as Partial<AppSettings> | undefined), ...mine },
 		// The newest settings win, so this has to be later than what it replaces, even if that came from a
@@ -123,17 +142,17 @@ export async function importBackup(file: { sessions: SessionRecord[]; questions:
 
 /**
  * Settings that follow an account, and since when they are as they are. Read from storage and
- * together, since this tab's own copy can be older. The theme stays with the device.
+ * together, since this tab's own copy can be older. How the app looks stays with the device.
  */
 export async function storedSettings(): Promise<{ at: number; values: Record<string, unknown> }> {
 	const [settings, at] = await kvRead("settings", "settingsAt");
-	const { theme: _, ...values } = complete(settings as Partial<AppSettings> | undefined);
+	const values = Object.fromEntries(Object.entries(complete(settings as Partial<AppSettings> | undefined)).filter(([k]) => !LOOKS.has(k)));
 	return { at: (at as number | undefined) ?? 0, values };
 }
 
 /** Take settings from another device: known names of the right type only. */
 export async function adoptSettings(values: Record<string, unknown>, at: number): Promise<void> {
-	const theirs = Object.fromEntries(Object.entries(DEFAULT_SETTINGS).filter(([k, v]) => k !== "theme" && k in values && (typeof values[k] === typeof v || k === "presetId")).map(([k]) => [k, values[k]]));
+	const theirs = Object.fromEntries(Object.entries(DEFAULT_SETTINGS).filter(([k, v]) => !LOOKS.has(k) && k in values && (typeof values[k] === typeof v || k === "presetId")).map(([k]) => [k, values[k]]));
 	// Changed in place: a page that is open edits this very object.
 	Object.assign(store.settings, theirs);
 	Object.assign(saved, structuredClone(theirs));
@@ -146,16 +165,27 @@ export function onLocalChange(fn: () => void): void {
 	localChange = fn;
 }
 
-export function applyTheme(): void {
-	const t = store.settings.theme;
+/** `playing`: the play screen is up, which can look different from the pages. */
+export function applyTheme(playing = false): void {
+	const { theme, playSkin } = store.settings;
+	const skin = skinOf(store.settings.skin);
+	const themed = skin.id !== "classic";
 	try {
-		localStorage.setItem("zd-theme", t);
+		// Read in index.html, before anything is drawn.
+		localStorage.setItem("zd-theme", theme);
+		localStorage.setItem("zd-skin", themed ? `${skin.id}${playSkin ? "+play" : ""}` : "");
 	} catch {
 		/* private mode */
 	}
-	const light = t === "light" || (t === "system" && matchMedia("(prefers-color-scheme: light)").matches);
-	document.documentElement.dataset.theme = light ? "light" : "dark";
-	document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#ffffff" : "#000000");
+	const light = theme === "light" || (theme === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+	const root = document.documentElement;
+	root.dataset.theme = light ? "light" : "dark";
+	delete root.dataset.skin;
+	delete root.dataset.playSkin;
+	if (themed) root.dataset.skin = skin.id;
+	if (themed && playSkin) root.dataset.playSkin = "";
+	const ground = themed && (playSkin || !playing) ? skin.ground : light ? "#ffffff" : "#000000";
+	document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ground);
 }
 
 export function data(): Promise<Cache> {

@@ -5,9 +5,11 @@ import { accountsAvailable, resetApp, status } from "../../account/account";
 import { allQuestions, allSessions, clearHistory, kvAll } from "../../data/db";
 import { makeBackup, parseBackup } from "../../data/backup";
 import { chips, h, mount, toast } from "../dom";
-import { APP_VERSION, type Challenge, importBackup, invalidate, IS_BETA, saveSettings, store, type Theme } from "../store";
+import { APP_VERSION, type Challenge, importBackup, invalidate, IS_BETA, saveSettings, store } from "../store";
 import { installSection } from "../install";
 import { accountLine } from "./account";
+import { appearanceSection } from "./appearance";
+import { loadPictures } from "../pictures";
 import { countingChanged } from "../../account/count";
 import { shareIfDue } from "../../account/share";
 import { REPO, shareSection } from "../sharing";
@@ -37,15 +39,7 @@ export function renderSettings(root: HTMLElement): void {
 				]
 			: null,
 		h("h2", null, "Appearance"),
-		chips<Theme>(
-			[
-				{ value: "dark", label: "Dark" },
-				{ value: "light", label: "Light" },
-				{ value: "system", label: "System" },
-			],
-			st.theme,
-			(v) => void set(() => (st.theme = v)),
-		),
+		appearanceSection(redraw),
 		h("h2", null, "During a game"),
 		toggle("Highlight wrong answers in red", st.highlightWrong, (v) => void set(() => (st.highlightWrong = v))),
 		toggle("Pace bar in coach sessions", st.paceBar, (v) => void set(() => (st.paceBar = v))),
@@ -101,6 +95,7 @@ export function renderSettings(root: HTMLElement): void {
 					onclick: async () => {
 						if (!confirm(status() ? "Erase everything on this device and log out? Games already synced stay in your account." : "Erase everything, including settings? This cannot be undone.")) return;
 						await resetApp();
+						await loadPictures();
 						toast("App reset");
 						redraw();
 					},

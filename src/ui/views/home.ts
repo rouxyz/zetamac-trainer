@@ -10,6 +10,8 @@ import { trajectoryChart } from "../charts";
 import { h, mount } from "../dom";
 import { coachProgress, fromLastTime, offerShort, shortStart, whatComesNext } from "../firstGames";
 import { planConfig, standardConfig, startGame } from "../play";
+import { readout } from "../readout";
+import { skinOf } from "../skins";
 import { data, IS_BETA, nextPlan, store } from "../store";
 import { settingsLabel } from "./common";
 import { compareRow, TRACK_TEXT, weekLine } from "./progress";
@@ -48,7 +50,24 @@ export function streaks(sessions: readonly SessionRecord[], now = Date.now()): {
 	return { current, longest };
 }
 
+/** How someone stands in one kind of game. */
+function standing(sessions: readonly SessionRecord[], label: string | null) {
+	const scores = sessions.filter((s) => !s.interrupted && s.label === label).map((s) => s.score);
+	const recent = scores.slice(-10);
+	return {
+		scores,
+		recent,
+		last: scores.length ? scores[scores.length - 1] : null,
+		best: scores.length ? Math.max(...scores) : null,
+		typical: recent.length ? median(recent) : null,
+		streak: streaks(sessions).current,
+	};
+}
+
 export async function renderHome(root: HTMLElement): Promise<void> {
+	const skin = skinOf(store.settings.skin);
+	/** The themes open with the score and leave out the figures it already shows. Classic is laid out as it always was. */
+	const themed = skin.id !== "classic";
 	const label = settingsLabel(store.settings.game);
 	const quick = h(
 		"button",
@@ -64,13 +83,19 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 	const played = await allSessions().catch(() => null);
 	const short = offerShort(played ?? [], store.settings.game);
 	const rec = h("div", { class: "card" }, h("div", { class: "muted small" }, "Loading recommendation…"));
-	const summary = h("div");
+	const summary = h("div", { class: "home-more" });
+	root.classList.add("home");
 	mount(
 		root,
 		h("h1", null, h("span", null, "ℤ"), "etadrill", IS_BETA ? h("small", { class: "beta" }, "Beta") : null),
-		short ? shortStart(played ?? []) : [quick, h("p", { class: "muted small", style: "margin-top:8px;text-align:center" }, label)],
+		h(
+			"div",
+			{ class: "home-start" },
+			themed && !short ? readout(skin.id, standing(played ?? [], label)) : null,
+			short ? shortStart(played ?? []) : [quick, h("p", { class: "muted small", style: "margin-top:8px;text-align:center" }, label)],
+		),
 		played === null ? h("p", { class: "small muted", style: "margin-top:14px" }, "This browser is not letting Zetadrill save anything, so games are not kept here. Another browser should.") : null,
-		played?.length ? [h("h2", null, "Next session"), rec] : null,
+		played?.length ? h("div", { class: "home-next" }, h("h2", null, "Next session"), rec) : null,
 		summary,
 	);
 	if (played === null) return;
@@ -104,10 +129,7 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 
 	const finished = d.sessions.filter((s) => !s.interrupted);
 	const shown = short ? (finished[finished.length - 1]?.label ?? null) : label;
-	const sameLabel = finished.filter((s) => s.label === shown);
-	const last = sameLabel[sameLabel.length - 1];
-	const best = sameLabel.length ? Math.max(...sameLabel.map((s) => s.score)) : null;
-	const recent = sameLabel.slice(-10).map((s) => s.score);
+	const { last, best, recent, typical } = standing(d.sessions, shown);
 	const st = streaks(d.sessions);
 	const weekAgo = Date.now() - 7 * DAY;
 	const week = d.sessions.filter((s) => s.endedAt >= weekAgo);
@@ -131,15 +153,15 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 					t.week ? h("div", { class: "list", style: "margin-top:10px" }, weekLine(t.week)) : null,
 				]
 			: null,
-		shown
+		shown && !(themed && !short)
 			? [
 					h("h2", null, shown),
 					h(
 						"div",
 						{ class: "tiles" },
-						tile(last ? String(last.score) : "–", "Last score"),
+						tile(last !== null ? String(last) : "–", "Last score"),
 						tile(best !== null ? String(best) : "–", "Personal best"),
-						tile(recent.length ? String(Math.round(median(recent))) : "–", `Median of last ${recent.length || 10}`),
+						tile(typical !== null ? String(Math.round(typical)) : "–", `Median of last ${recent.length || 10}`),
 						tile(String(st.current), `Day streak (best ${st.longest})`),
 					),
 				]

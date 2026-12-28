@@ -278,7 +278,7 @@ export async function clearIfSafe(safe: readonly string[], settingsAt: number): 
 		if (((at.result as number | undefined) ?? 0) > settingsAt) missing.push("settings");
 		if (missing.length) return;
 		for (const s of ["sessions", "questions"]) tx.objectStore(s).clear();
-		for (const k of ["account", "owner", "deletions", "restored"]) kv.delete(k);
+		for (const k of ["account", "owner", "deletions", "restored", "picture:home", "picture:play"]) kv.delete(k);
 		dropDrafts(kv);
 	};
 	await done(tx);

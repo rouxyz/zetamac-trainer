@@ -22,13 +22,18 @@
 				if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
 				else if (t === "system" && matchMedia("(prefers-color-scheme: light)").matches)
 					document.documentElement.dataset.theme = "light";
+				var k = (localStorage.getItem("zd-skin") || "").split("+");
+				if (k[0]) document.documentElement.dataset.skin = k[0];
+				if (k[1]) document.documentElement.dataset.playSkin = "";
 			} catch (e) {}
 		</script>
 	</head>
 	<body>
+		<div id="backdrop" class="picture" hidden></div>
 		<div id="app"></div>
 		<nav id="tabs" aria-label="Main"></nav>
 		<div id="game" class="game" hidden>
+			<div class="picture" hidden></div>
 			<header class="game-head">
 				<div class="brand"><span class="brand-z">ℤ</span>etadrill</div>
 				<button class="game-close" type="button" aria-label="End game">

@@ -1,0 +1,190 @@
+/* Squared paper: a maths exercise book. Blue pen, red marks, one digit per square. */
+
+@font-face { font-family: "Klee One"; font-weight: 400 800; font-display: swap; src: url("../fonts/klee-one-600.woff2") format("woff2"); }
+
+:root[data-skin="squared"],
+[data-for="squared"] {
+	--bg: #fff;
+	--bg-veil: rgb(255 255 255 / 90%);
+	--bg-bar: rgb(255 255 255 / 94%);
+	--fg: #1e2c78;
+	--fg2: #5a6390;
+	--fg3: #8790b5;
+	--surface: #f1f6fd;
+	--surface2: #dfeafa;
+	--line: #b9cdea;
+	--input-line: #1e2c78;
+	--accent: #1e2c78;
+	--good: #1c7a3c;
+	--bad: #cc1f2f;
+	--warn: #9a5a00;
+	--close-bg: #dfeafa;
+	--close-fg: #1e2c78;
+	--btn-bg: #1e2c78;
+	--btn-fg: #fff;
+	--red-pen: #cc1f2f;
+	--sq: 24px;
+	--font: "Klee One", "Bradley Hand", -apple-system, sans-serif;
+	--display: var(--font);
+	--display-w: 600;
+	--ground: linear-gradient(#cfe1f6 1px, transparent 1px), linear-gradient(90deg, #cfe1f6 1px, transparent 1px);
+	--ground-size: 24px 24px;
+	--b-radius: 13px 6px 15px 5px / 6px 14px 5px 12px; /* drawn by hand */
+	--b-clip: none;
+	--b-press: scale(0.985);
+	--b1-ink: #fff;
+	--b1-fill: repeating-linear-gradient(-52deg, #1e2c78 0 3px, #2b3b92 3px 4px);
+	--b1-border: 2px solid #1e2c78;
+	--b1-shadow: none;
+	--b2-ink: #1e2c78;
+	--b2-fill: #fff;
+	--b2-border: 2px solid #1e2c78;
+	--b2-shadow: none;
+	color-scheme: light;
+}
+
+:root[data-skin="squared"] .chart {
+	--series-1: #2f55c8;
+	--series-2: #cc1f2f;
+}
+
+:root[data-skin="squared"] {
+	--left: max(16px, calc(50vw - 304px));
+	--ground-x: var(--left); /* the squares start where the text does */
+}
+
+[data-skin="squared"] #app {
+	padding-top: calc(env(safe-area-inset-top) + 24px);
+}
+
+[data-skin="squared"] .home > h1 {
+	margin: 0 0 24px;
+}
+
+/* Underlined with a ruler, as every exercise book asks */
+[data-skin="squared"] :is(h1, h2) {
+	width: fit-content;
+	padding-bottom: 2px;
+	border-bottom: 2px solid var(--fg);
+}
+
+[data-skin="squared"] .home > h1 {
+	border: 0;
+}
+
+[data-skin="squared"] .card {
+	border: 0;
+	border-left: 3px solid var(--red-pen);
+	border-radius: 0;
+	background: var(--bg-veil);
+}
+
+[data-skin="squared"] :is(.chart, .scroll-x, .insights, .list, .tiles, .field, a.item, button.item) {
+	background: var(--bg-veil);
+}
+
+/* The chosen answer is ringed in red */
+[data-skin="squared"] .chip,
+[data-skin="squared"] .chip[aria-pressed="true"] {
+	border-color: transparent;
+	background: none;
+	color: var(--fg);
+}
+
+[data-skin="squared"] .chip[aria-pressed="true"]::before {
+	content: "";
+	position: absolute;
+	inset: 1px -1px 0;
+	z-index: -1;
+	border: 2.5px solid var(--red-pen);
+	border-right-width: 2px;
+	border-radius: 52% 48% 55% 45% / 58% 46% 54% 42%;
+	background: var(--bg-veil);
+	transform: rotate(-2deg);
+}
+
+[data-skin="squared"] #tabs a[aria-current="page"]::after {
+	content: "";
+	position: absolute;
+	inset: 4px 12% 3px;
+	border: 2px solid var(--red-pen);
+	border-radius: 50% 48% 52% 50% / 55% 48% 52% 45%;
+	transform: rotate(-2deg);
+}
+
+.sum {
+	margin-bottom: 24px;
+	font-family: var(--display);
+	font-weight: 600;
+}
+
+.sum-row {
+	display: flex;
+	align-items: center;
+	height: calc(2 * var(--sq));
+	padding-left: calc(3 * var(--sq));
+}
+
+.sum-row > .digit,
+.sum-sign {
+	flex: none;
+	width: calc(2 * var(--sq));
+	font-size: 46px;
+	line-height: 1;
+	text-align: center;
+	white-space: pre;
+}
+
+.sum-sign {
+	margin-left: calc(-2 * var(--sq));
+}
+
+.sum-note {
+	margin-left: var(--sq);
+	padding: 0 4px;
+	background: var(--bg);
+	color: var(--fg2);
+	font-size: 16px;
+}
+
+/* Ruled above and below the answer, across the sum's own squares */
+.sum-line {
+	position: relative;
+}
+
+.sum-line::after {
+	content: "";
+	position: absolute;
+	bottom: -1px;
+	left: var(--sq);
+	width: calc(6 * var(--sq));
+	border-bottom: 2.5px solid var(--fg);
+}
+
+.sum-answer > .digit {
+	color: var(--red-pen);
+}
+
+[data-skin="squared"] #overlay .digit {
+	width: 72px;
+	height: 72px;
+	margin: 0 -0.5px;
+	border: 1px solid #a9c6ea;
+	font-size: 62px;
+	line-height: 70px;
+	letter-spacing: 0;
+}
+
+/* The play screen, if it matches */
+
+[data-play-skin][data-skin="squared"] .g-input { border-width: 2px; border-radius: var(--b-radius); }
+
+@media (min-width: 900px) {
+	:root[data-skin="squared"] {
+		--left: calc(208px + max(32px, (100vw - 208px - 1040px) / 2 + 32px));
+	}
+
+	[data-skin="squared"] #tabs a[aria-current="page"]::after {
+		inset-inline: 0;
+	}
+}

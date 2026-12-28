@@ -263,6 +263,47 @@ export function trajectoryChart(t: Trajectory, sessions: readonly SessionRecord[
 	return wrap;
 }
 
+/**
+ * You, where you should be and this week's goal, on one number line. You stand above the
+ * line and the other two hang below it at different depths, so names never run into each other.
+ */
+export function numberLine(you: number, should: number | null, goal: number | null): HTMLElement {
+	const marks = [you, should, goal].filter((v): v is number => v !== null).map(Math.round);
+	const lo = Math.min(...marks);
+	const hi = Math.max(...marks);
+	const from = Math.max(0, Math.min(lo - 3, Math.floor((lo + hi) / 2) - 8));
+	const to = Math.max(hi + 3, from + 16);
+	const [L, R, Y] = [14, W - 14, 62];
+	const x = (v: number) => L + ((v - from) / (to - from)) * (R - L);
+	const svg = s("svg", { viewBox: `0 0 ${W} ${goal !== null ? 134 : should !== null ? 112 : 88}`, role: "img", "aria-label": `You now: ${Math.round(you)}.${should === null ? "" : ` Where you should be: ${Math.round(should)}.`}${goal === null ? "" : ` This week's goal: ${goal}.`}` });
+	svg.append(s("line", { class: "nl-line", x1: L - 8, x2: R + 8, y1: Y, y2: Y }));
+	const every = to - from > 34 ? 10 : 5;
+	const small = to - from > 60 ? 5 : 1;
+	for (let v = Math.ceil(from / small) * small; v <= to; v += small) {
+		const big = v % every === 0;
+		svg.append(s("line", { class: "nl-tick", x1: x(v), x2: x(v), y1: Y, y2: Y + (big ? 9 : 5) }));
+		// Not where a mark stands: its own name has the number.
+		if (big && !marks.includes(v)) svg.append(s("text", { class: "nl-num", x: x(v), y: Y + 21, "text-anchor": "middle" }, String(v)));
+	}
+	// The names face away from each other, so that no line runs through one.
+	const left = goal !== null && should !== null && should > goal ? "goal" : "should";
+	const label = (v: number, y: number, name: string, cls: string) => {
+		const px = x(Math.round(v));
+		const end = px > W - 100 || (cls === left && px > 72);
+		return s("text", { class: `nl-label ${cls}`, x: end ? px + 5 : px - 5, y, "text-anchor": end ? "end" : "start" }, `${name} ${Math.round(v)}`);
+	};
+	const hang = (v: number, depth: number, name: string, cls: string) => {
+		const px = x(Math.round(v));
+		svg.append(s("line", { class: `nl-hang ${cls}`, x1: px, x2: px, y1: Y, y2: depth - 13 }), s("circle", { class: `nl-dot ${cls}`, cx: px, cy: Y, r: 4 }), label(v, depth, name, cls));
+	};
+	if (should !== null) hang(should, 105, "Should be", "should");
+	if (goal !== null) hang(goal, should === null ? 105 : 127, "Goal this week", "goal");
+	const px = x(Math.round(you));
+	svg.append(s("path", { class: "nl-you", d: `M${px},${Y - 2}l-9,-15h18Z` }));
+	svg.append(s("text", { class: "nl-label you", x: Math.min(Math.max(px, 40), W - 40), y: Y - 25, "text-anchor": "middle" }, `You ${Math.round(you)}`));
+	return h("div", { class: "chart number-line" }, svg);
+}
+
 /** Vertical bars (histograms, per-category values). Each bar is its own hit target. */
 export function barChart(bars: { label: string; value: number; text: string }[], opts: { height?: number; yFmt?: (v: number) => string; caption: [string, string] }): HTMLElement {
 	const height = opts.height ?? 150;

@@ -2,6 +2,12 @@
 
 import "./old-safari";
 import "./ui/style.css";
+import "./ui/skins/base.css";
+import "./ui/skins/squared.css";
+import "./ui/skins/adding.css";
+import "./ui/skins/soroban.css";
+import "./ui/skins/scoreboard.css";
+import "./ui/skins/carbon.css";
 import { h, mount, toast } from "./ui/dom";
 import { offerInstall } from "./ui/install";
 import { isPlaying, recoverDrafts, setFinishHandler } from "./ui/play";
@@ -10,6 +16,7 @@ import { startAccount } from "./account/account";
 import { startCounting } from "./account/count";
 import { offerSharing } from "./ui/sharing";
 import { gamePlayed } from "./ui/sheet";
+import { loadPictures, showPictures } from "./ui/pictures";
 import { data, loadSettings } from "./ui/store";
 import { registerSw } from "./ui/sw-client";
 import { renderAccount, watchSync } from "./ui/views/account";
@@ -63,6 +70,7 @@ async function route(): Promise<void> {
 	// moved on write into a detached element instead of over the new view.
 	const root = h("div");
 	document.getElementById("app")!.replaceChildren(root);
+	showPictures(!["play", "train", "stats", "progress", "history", "account", "settings"].includes(view));
 	renderTabs(view === "progress" ? "home" : view === "account" ? "settings" : view);
 	window.scrollTo(0, 0);
 	try {
@@ -126,6 +134,7 @@ async function boot(): Promise<void> {
 	} catch (e) {
 		console.error("draft recovery failed", e);
 	}
+	await loadPictures().catch((e) => console.error("pictures failed", e));
 	await route();
 	void data(); // warm the profile so planned sessions can start instantly
 	void navigator.storage?.persist?.().catch(() => {});

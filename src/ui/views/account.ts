@@ -3,6 +3,7 @@
 import { accountsAvailable, changePassword, deleteAccount, logIn, logOut, onSync, otherOwner, signUp, status, supported, syncNow } from "../../account/account";
 import { ApiError, call, message } from "../../account/api";
 import { chips, fmtDate, h, mount, toast } from "../dom";
+import { loadPictures } from "../pictures";
 
 const COMMON = new Set(["password", "password1", "12345678", "123456789", "1234567890", "qwertyui", "qwerty123", "11111111", "iloveyou", "zetadrill", "00000000"]);
 
@@ -225,6 +226,7 @@ function renderManage(root: HTMLElement): void {
 		if (!confirm(clear ? "Log out and remove your games from this device? They stay in your account." : "Log out? Your games stay on this device and stop syncing.")) return;
 		try {
 			await logOut(clear);
+			if (clear) await loadPictures();
 			toast("Logged out");
 			tab = "login";
 			redraw();
