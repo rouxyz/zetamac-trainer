@@ -12,7 +12,7 @@ export function appearanceSection(redraw: () => void): HTMLElement {
 	const st = store.settings;
 	const set = async (change: Partial<AppSettings>) => {
 		Object.assign(st, change);
-		await saveSettings();
+		await saveSettings().catch(() => {}); // where nothing can be stored, it still holds until the app is closed
 		showPictures();
 		redraw();
 	};
@@ -45,7 +45,8 @@ export function appearanceSection(redraw: () => void): HTMLElement {
 					h("h3", { style: "margin-top:20px" }, "Play screen"),
 					chips(
 						[...modes.slice(0, 2).map((m) => ({ value: m.value as string, label: `Classic ${m.label.toLowerCase()}` })), { value: "theme", label: "Match the theme" }],
-						st.playSkin ? "theme" : st.theme === "light" ? "light" : "dark",
+						// "System" is not offered here, so what it comes to at the moment is the one marked.
+						st.playSkin ? "theme" : document.documentElement.dataset.theme === "light" ? "light" : "dark",
 						(v) => void set(v === "theme" ? { playSkin: true } : { playSkin: false, theme: v as Theme }),
 					),
 					h("p", { class: "small muted", style: "margin-top:8px" }, "Only the colours and lettering change. Playing works the same either way."),
@@ -79,7 +80,7 @@ function pictureBox(slot: Slot, redraw: () => void): HTMLElement {
 		"aria-label": `Picture for ${name}`,
 		onchange: () => {
 			const f = file.files?.[0];
-			if (f) void act(setPicture(slot, f), "That file could not be used as a picture. Try a JPEG or PNG.");
+			if (f) void act(setPicture(slot, f).then((kept) => void (kept || toast("This browser is not letting Zetadrill save anything, so the picture goes when you close it.", 4000))), "That file could not be used as a picture. Try a JPEG or PNG.");
 		},
 	});
 	const slider = h("input", {
@@ -100,7 +101,7 @@ function pictureBox(slot: Slot, redraw: () => void): HTMLElement {
 	});
 	return h(
 		"div",
-		{ class: "picture-box" },
+		{ class: "picture-box", role: "group", "aria-label": name },
 		h("h3", null, name),
 		slot === "home"
 			? h("div", { class: "mini mini-home" }, back, h("b", null, "ℤetadrill"), h("span", { class: "mini-start" }, "Start"))

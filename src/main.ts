@@ -68,7 +68,7 @@ async function route(): Promise<void> {
 	const view = name || "home";
 	// A fresh container per visit: async renders that finish after the user has
 	// moved on write into a detached element instead of over the new view.
-	const root = h("div");
+	const root = h("div", { "data-page": view }); // for the themes
 	document.getElementById("app")!.replaceChildren(root);
 	showPictures(!["play", "train", "stats", "progress", "history", "account", "settings"].includes(view));
 	renderTabs(view === "progress" ? "home" : view === "account" ? "settings" : view);
@@ -156,4 +156,6 @@ function refresh(): void {
 	else void data();
 }
 
+// iOS shows buttons as pressed only on pages that listen for touches.
+document.addEventListener("touchstart", () => {}, { passive: true });
 void boot();

@@ -18,7 +18,7 @@ export const SKINS: Skin[] = [
 	{ id: "squared", name: "Squared paper", note: "Blue pen, one digit per square", ground: "#ffffff" },
 	{ id: "adding", name: "Adding machine", note: "Rubber keys and a paper tape", ground: "#f8bb1c" },
 	{ id: "soroban", name: "Soroban", note: "Lacquer and boxwood beads", ground: "#741322" },
-	{ id: "scoreboard", name: "Scoreboard", note: "Painted plates on a village green", ground: "#144434" },
+	{ id: "scoreboard", name: "Scoreboard", note: "Painted plates on a village green", ground: "#17493a" },
 	{ id: "carbon", name: "Carbon copy", note: "Typed slips on blue carbon paper", ground: "#2c3aad" },
 ];
 

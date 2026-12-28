@@ -39,19 +39,25 @@ src/
     results.ts           end-of-game screen and report
     firstGames.ts        what home and results show until the coach has enough answers
     store.ts             settings + cached history/profile, invalidated on every write
-    charts.ts            SVG line/bar/scatter and the trajectory chart, with tooltips and table views
+    charts.ts            SVG line/bar/scatter, the trajectory chart and the number line, with tooltips and table views
+    skins.ts             the list of themes
+    skins/               base.css: what the themes share, and the theme picker; then one file for each theme
+    readout.ts           how each theme shows a score
+    fonts/               the themes' lettering, and its licence
+    pictures.ts          people's own pictures: making them smaller, keeping them, showing them
+    style.css            the Classic look, and the layout of everything
     sheet.ts             panels that come up by themselves: when, how often, one at a time
     install.ts           the Home Screen guide
     sharing.ts           asking whether to share, in Settings and after a couple of games
     sw-client.ts         service-worker registration and update prompt
-    views/               home, progress, account, play setup, train, stats (lazy chunk), history, settings
+    views/               home, progress, account, play setup, train, stats (lazy chunk), history, settings, appearance
   main.ts                boot, tab bar, hash router
   old-safari.ts          the two functions Safari 15.0 lacks; imported before everything else
 server/                  account server: accounts.ts (logic), captcha.ts, worker.ts (Cloudflare entry), dev.ts (local)
 sw.template.js           service worker; vite.config.ts injects the precache list + version
-tests/                   Vitest: core, engine (with a simulated player), data (fake-indexeddb)
+tests/                   Vitest: core, engine (with a simulated player), data (fake-indexeddb), looks
 scripts/                 run by hand: forecast against real games, coach against plain play in simulation
-e2e/                     Playwright: gameplay, timer, negatives, offline, adaptive, backup
+e2e/                     Playwright: gameplay, timer, negatives, offline, adaptive, backup, themes and pictures
 ```
 
 ## Data model (IndexedDB `zetadrill`, version 1)
@@ -60,7 +66,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 |---|---|---|---|
 | `sessions` | `id` (UUID; with `-<answers>` for part of a game) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted and fatigue flags, settings or plan. |
 | `questions` | `"<sessionId>:<idx>"` | `sessionId`, `shownAt` | One `QuestionRecord` per attempted question (see `ADAPTIVE_ENGINE.md` §1). |
-| `kv` | string | – | `settings`, `draft:<game id>` (answers of a game in progress), and with an account `account`, `owner`, `settingsAt` and `deletions`, plus `restored` after an import. Only `settings` goes into a backup file. |
+| `kv` | string | – | `settings`, `draft:<game id>` (answers of a game in progress), and with an account `account`, `owner`, `settingsAt` and `deletions`, plus `restored` after an import. `picture:home` and `picture:play` hold people's own pictures. Only `settings` goes into a backup file. |
 
 **Storage rules:**
 - **Integrity.** A finished game is written in **one transaction** (session plus all its questions), with stable ids. A retry, or importing the same backup twice, can never create duplicates.
@@ -104,18 +110,47 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 - **Keyboard layout.** The game layer's height and top follow `visualViewport`, so the problem stays centred in the area above the keyboard. iOS ignores the manifest's portrait setting, so there is a flatter layout for a phone on its side.
 - **No zoom.** The input font is at least 16 px.
 
+## Themes and pictures
+
+**Classic is the default and has no theme file.** It is `style.css` alone, in dark or light. The other themes (`SKINS` in `ui/skins.ts`) put their name on `<html>` as `data-skin`, and every rule in `ui/skins/` hangs on that, so nothing there can change Classic. The exceptions are the theme picker and picture settings at the end of `base.css`, and `.digit`, one digit of a score. Classic uses those too.
+
+**No flash.** `applyTheme` in `store.ts` also writes the choice to `localStorage` (`zd-theme`, `zd-skin`). A few lines in `index.html` read it before anything is drawn. A theme this version does not know, for example after going back to an older one, becomes Classic.
+
+**Making a theme:**
+1. Add it to `SkinId` and `SKINS`: name, a short note, and `ground`, the page colour for the browser's own bars. It has to be the same as `--bg`; a test compares them.
+2. Add `skins/<name>.css` and import it in `main.ts` after `base.css`. It sets the values below for `:root[data-skin="…"]` and for `[data-for="…"]`, its card in the theme picker, which is drawn in the theme's own look.
+3. Give it a readout in `readout.ts`, and a line in the table there. That is the drawing of the last score on Home. The numbers in it are always real, and screen readers get one plain sentence instead.
+
+| Values | What they set |
+|---|---|
+| `--bg`, `--fg`, `--surface`, `--line`, `--accent`, `--good`, `--bad` … | Colours, the same names as in Classic. `.chart` takes `--series-1` and `--series-2`. |
+| `--font`, `--display`, `--display-w` | Lettering for text, and for headings, numbers and buttons. |
+| `--ground`, `--ground-size`, `--ground-x` | The pattern on the page. |
+| `--b1-ink`, `-fill`, `-border`, `-shadow` | The main buttons. `--b2-…` is the same for the others. |
+| `--b-radius`, `--b-clip`, `--b-press` | The shape of all buttons, and what they do when pressed. The shape is drawn behind the words, so that a cut-out one does not cut off the focus ring. |
+
+Anything more than a value is drawn in the theme's own file. The name of the page is on its container (`data-page`), for what one page needs on its own. Home puts the score first in a theme and leaves out the tiles that would repeat it. "You now", "where you should be" and the goal stand on a number line there (`numberLine` in `charts.ts`). The progress chart is the same in every theme, in both of its forms: by day, and by week after 35 days.
+
+**The play screen** stays Classic in a theme until `playSkin` is on (`data-play-skin`). Until then `.game` sets Classic's values again for everything inside it. When it matches, only colours and lettering may change: a test checks that every part keeps its place and size, upright and on its side.
+
+**Pictures.** `pictures.ts` draws the chosen file onto a canvas, at most 1,600 pixels on its long side, and keeps the JPEG as bytes in `kv`. That also leaves out where and when a photo was taken. One goes behind the pages (`#backdrop`, on Home or everywhere) and one behind the game, where it stays put when the keyboard opens. Both are layers of their own, so opacity never touches the text. Text on a picture gets a rim of the page colour, and cards and charts a ground (`data-picture`).
+
+**What stays with the device.** The settings named in `LOOKS` in `store.ts` (theme, play screen, both opacities, picture on every page) and the pictures themselves. Changing them does not count as a change to the settings: nothing is sent, and nothing from another device replaces them. The settings are in a backup file, the pictures are not. "Log out and clear this device", and someone else logging in in place of the last person, delete the pictures in the same transaction as the games. "Reset app" deletes everything.
+
+**Fonts** are the Latin parts of Klee One, M PLUS Rounded 1c, Zen Antique, Big Shoulders Display, Barlow Semi Condensed and Courier Prime, about 170 KB in all. All are under the SIL Open Font License 1.1 (`ui/fonts/LICENSE.txt`). They are part of the build like any other file, so the service worker keeps them and themes work offline.
+
 ## Accounts and syncing
 
 **Keys.** The device stretches the password (PBKDF2, 600,000 rounds, salted with the username) and splits the result into two unrelated keys. One is sent as proof of log-in, and the server stores only a salted hash of it. The other never leaves the device: it unlocks a random data key, which encrypts the games. Changing the password re-locks the data key, so nothing has to be uploaded again. A forgotten password cannot be recovered.
 
-**What is synced.** Each game with its questions is one item, compressed and encrypted (AES-GCM, bound to its id). Settings are one more item, newest wins; the theme stays with the device. A change is always stamped later than the settings it replaces, so a device whose clock is behind is not ignored. What is sent is read from storage, and a tab only stores what was changed in it, so two tabs do not undo each other's changes. Ratings, forecasts and goals are not synced because every device rebuilds them from the games.
+**What is synced.** Each game with its questions is one item, compressed and encrypted (AES-GCM, bound to its id). Settings are one more item, newest wins; how the app looks stays with the device (see Themes and pictures). A change is always stamped later than the settings it replaces, so a device whose clock is behind is not ignored. What is sent is read from storage, and a tab only stores what was changed in it, so two tabs do not undo each other's changes. Ratings, forecasts and goals are not synced because every device rebuilds them from the games.
 
 **Algorithm (`sync.ts`).** The server numbers items per account as they arrive. A device asks for everything after the last number it saw, then sends what the server lacks. Rules that keep games safe:
 - Games are stored before they are noted as synced, so a crash can only cause a repeat, never a loss.
 - Only games the user deleted are deleted elsewhere. The ids are recorded in the same transaction as the deletion. Any other missing game is fetched again.
 - A deleted game stays deleted, even if an old device still has a copy. Importing it from a backup file brings it back on every device: the import notes its id (`restored`), and the upload asks the server to take it back. A game that is here although this device had already carried out its deletion must have been imported too (version 1.7.2 kept no note), and is treated the same way.
 - Games can be deleted or imported in the middle of a sync, or in another tab. So the three lists (games here, deletions, imports) are read in one transaction, and storage checks them again in the transaction that adds or removes a game.
-- "Log out and clear this device" removes games only if the server has said it has every one of them, and the latest settings, checked in the same transaction. It removes unfinished games as well (`draft`, and any key that begins with `draft:`), as does logging in as someone else.
+- "Log out and clear this device" removes games only if the server has said it has every one of them, and the latest settings, checked in the same transaction. It removes unfinished games as well (`draft`, and any key that begins with `draft:`), as does logging in as someone else. It also removes people's own pictures.
 - Where it is unclear what came last, the game stays. One case is known: a device imports a game, the server's answer is lost, and another device then deletes the game before the first one has synced again. The first device cannot tell that deletion from the one before the import, so the game comes back and has to be deleted once more.
 
 - An item that cannot be read is skipped and noted. It may come from a newer version of the app (a new kind of game, say), so everything is looked through again after an update.
@@ -168,6 +203,6 @@ The answer field is a real `<input inputmode="numeric" pattern="[0-9]*">`, so iP
 
 ## Performance notes
 
-- **Bundle size.** The main bundle is about 40 KB gzipped, with no runtime dependencies. Analytics is a separate chunk of about 3 KB, loaded when the Stats tab opens.
+- **Bundle size.** The main bundle is about 60 KB gzipped and the styles about 15 KB, with no runtime dependencies. Themes add about 170 KB of fonts, fetched once by the service worker. Analytics is a separate chunk of about 3 KB, loaded when the Stats tab opens.
 - **Light game screen.** It updates 4 text nodes. The timer only touches the DOM when the displayed second changes.
 - **Analytics cost.** The profile and coach are rebuilt from the whole history after each game: about 60 ms for 2,000 answers and 400 ms for 24,000, measured on a server, so slower on a phone. It runs after the results screen is already showing. If it ever becomes noticeable, move it to a worker.

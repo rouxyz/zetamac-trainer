@@ -11,7 +11,7 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 | Document | Contents |
 |---|---|
 | [RESEARCH.md](RESEARCH.md) | The evidence behind the training design (Crossref-checked citations), iOS PWA research, stack choice |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Code layout, data model, timing, iOS input, offline and updates |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Code layout, data model, timing, iOS input, themes and pictures, offline and updates |
 | [ADAPTIVE_ENGINE.md](ADAPTIVE_ENGINE.md) | Exactly how skills are measured and sessions are chosen |
 | [docs/TESTING.md](docs/TESTING.md) | Automated tests, and the manual iPhone checklist |
 
@@ -42,6 +42,13 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 - Weekly and monthly reports.
 
 **History:** every game, question by question, with errors-only filter, comparison of two games, the recommendation used, and deletion.
+
+**Themes and your own pictures** (Settings → Appearance):
+- **Classic**, in dark or light, is how the app starts and how it always looked.
+- Five more themes, each after a thing people have done sums on: **Squared paper**, **Adding machine**, **Soroban**, **Scoreboard** and **Carbon copy**. Each has its own colours, lettering and buttons, and its own way of showing your last score on Home.
+- The play screen stays Classic in every theme, unless you choose **Match the theme**. Then its colours and lettering change, and nothing on it moves.
+- A picture of your own behind Home, or behind every page, and another one behind the play screen. Each has its own opacity.
+- All of this belongs to the device: a phone and a laptop with the same account can look different.
 
 **Account (optional):** a username and password. Log in on another device and your games, progress and settings are there. Games sync by themselves after each one, and playing offline still works. There is no password reset: the server never has the password, so it cannot change it for you.
 
@@ -77,7 +84,7 @@ After the first visit, everything is stored on the device and works with no conn
 
 ## Backup and restore
 
-- **Export:** Settings → **Export JSON**. On iPhone this opens the share sheet, where you choose **Save to Files**. The file holds every session, every question and your settings.
+- **Export:** Settings → **Export JSON**. On iPhone this opens the share sheet, where you choose **Save to Files**. The file holds every session, every question and your settings, but not your own pictures.
 - **Import (merge):** adds sessions from a backup. Sessions already present are kept once.
 - **Restore (replace):** replaces all data with the backup.
 - **What is checked before any change:** the format and version, every arithmetic answer, the session references and field types. A bad file changes nothing. Skill tags are recomputed rather than trusted from the file.
@@ -126,6 +133,7 @@ After deploying, open the URL on your iPhone in Safari and follow the installati
 
 Your games stay on your device unless you make an account or choose to share them. The app also counts how many people use it, without knowing who they are.
 
+- **Your own pictures** stay on the device. They are never uploaded, synced, shared or put in a backup file. The app keeps a smaller copy, without the place and time a photo was taken. **Remove**, **Reset app** and **Log out and clear this device** delete it, and so does someone else logging in and replacing your games.
 - **Without an account or sharing,** nothing about your games is sent anywhere: performance data stays in on-device IndexedDB until you export it. The only requests are update checks for the app's own files, and the count below.
 - **Counting players** shows how many people use Zetadrill now, today, this week and this month. While the app is on screen it tells its server so every few minutes, and once more when you leave, with two things: a random number that changes every day, and how many days ago you last opened the app (or that you are new). The number is deleted within two days, and only totals per day are kept. Nothing connects one day to the next, or either to a username or a game. Everyone is counted unless they tap "Leave me out" at the bottom of Settings.
 - **With an account,** games and settings are encrypted on the device before they are uploaded, with a key that comes from your password. The server cannot read them, and it never receives the password. It does store the username, the day the account was made, the day each device logged in (for as long as it stays logged in, at most a year), how many games there are, their size, and the order they arrived in. For accounts and log-ins from version 1.7.2 or before, it has the exact time instead of the day. Network addresses are used only to limit how much one address can do (signing up, logging in, sending games, sharing, or being counted as a new player), as a scrambled value that changes daily and is a different one for accounts, for sharing and for the count.
@@ -137,6 +145,10 @@ Your games stay on your device unless you make an account or choose to share the
 - **What that means:** nothing stored connects shared data to a username. It is still one row per person rather than a total, so while few people use the app, whoever runs the server could guess whose is whose from things like the number of games.
 - **Changing your mind:** choosing "Off", or going from "Everything" to "Averages", deletes what was shared, and no device can send it again under the same code. Games you delete are deleted from what was shared too, the next time the app shares. Shared data not refreshed for two years is deleted.
 - **Under 13?** Ask a parent before sharing anything.
+
+## Fonts
+
+The themes use Klee One, M PLUS Rounded 1c, Zen Antique, Big Shoulders Display, Barlow Semi Condensed and Courier Prime, all under the SIL Open Font License 1.1. They come with the app, so nothing is fetched from a font service. Copyright notices and the licence are in [src/ui/fonts/LICENSE.txt](src/ui/fonts/LICENSE.txt).
 
 ## Relationship to Zetamac
 

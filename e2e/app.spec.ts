@@ -1,9 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { type Browser, devices, expect, type Page, test } from "@playwright/test";
-import { NORMAL } from "../src/core/generate";
-import { makeBackup } from "../src/data/backup";
-import { baseline, simulate } from "../tests/sim";
-import { answer, solve, withHistory } from "./game";
+import { answer, importInput, solve, withHistory, withMonths } from "./game";
 import { ACCOUNTS, APP } from "./ports";
 import { openOwn, serveApp } from "./serve";
 
@@ -181,7 +178,7 @@ test("export then import (replace) restores data", async ({ page }) => {
 	await page.goto("/#/history");
 	await expect(page.locator("#app")).toContainText("No sessions yet");
 	await page.goto("/#/settings");
-	await page.locator('input[type="file"]').nth(1).setInputFiles(file!);
+	await importInput(page, "replace").setInputFiles(file!);
 	await expect(page.locator("#toast")).toContainText("Imported 1 sessions");
 	// Settings changed straight after a restore must stick.
 	await page.getByRole("button", { name: "Light", exact: true }).click();
@@ -225,15 +222,7 @@ test("progress shows where you are, where you should be, and moves with the plan
 });
 
 test("months of games stay readable: a line by weeks, and specks instead of rings", async ({ page }, info) => {
-	const games = [];
-	for (let d = 80; d >= 1; d -= 2) for (let k = 0; k < 3; k++) games.push(simulate(baseline, { start: Date.now() - d * 86_400_000 + k * 200_000, count: 45, seed: 10 * d + k }));
-	const file = info.outputPath("months.json");
-	writeFileSync(file, JSON.stringify(makeBackup(games.map((g) => ({ ...g.session, mode: "standard" as const, plan: null, durationSec: 120, settings: NORMAL, label: "Normal · 120 s" })), games.flatMap((g) => g.questions), {}, "test")));
-	page.on("dialog", (d) => d.accept());
-	await page.goto("/#/settings");
-	await page.locator("input[type=file]").first().setInputFiles(file);
-	await expect(page.locator("#toast")).toContainText("Imported 120 sessions");
-
+	await withMonths(page, info.outputPath("months.json"));
 	await page.goto("/#/home");
 	const chart = page.locator("#app .chart").first();
 	await expect(chart.locator(".legend")).toContainText("You, week by week");

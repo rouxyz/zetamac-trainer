@@ -25,6 +25,8 @@ function serviceWorker(): Plugin {
 				.replace("__VERSION__", version)
 				.replace("__ASSETS__", JSON.stringify(assets, null, "\t"));
 			this.emitFile({ type: "asset", fileName: "sw.js", source: src });
+			// The fonts' licence asks to be passed on with them. Not needed offline, so not in the list above.
+			this.emitFile({ type: "asset", fileName: "assets/fonts-license.txt", source: readFileSync(new URL("./src/ui/fonts/LICENSE.txt", import.meta.url), "utf8") });
 		},
 	};
 }

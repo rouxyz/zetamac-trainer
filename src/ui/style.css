@@ -112,7 +112,8 @@ button {
 	height: 100lvh; /* stays put when the keyboard comes up */
 }
 
-/* Text on a picture keeps a rim of the page colour, and grouped things a ground of their own. */
+/* Text on a picture keeps a rim of the page colour, and grouped things a ground of their own.
+   Only on the pages: results and sheets have no picture behind them. */
 :root[data-picture] #app,
 .game[data-picture] {
 	text-shadow:
@@ -126,13 +127,17 @@ button {
 	text-shadow: none;
 }
 
-:root[data-picture] :is(.card, .chart, .scroll-x, .insights) {
+:root[data-picture] :where(#app) :is(.card, .chart, .scroll-x, .insights) {
 	background: var(--bg-veil);
 	border-radius: 12px;
 }
 
-:root[data-picture] :is(.chart, .scroll-x, .insights) {
+:root[data-picture] :where(#app) :is(.chart, .scroll-x, .insights) {
 	padding: 10px;
+}
+
+:root[data-picture]:not([data-skin]) :where(#app) .tile {
+	padding-left: 10px;
 }
 
 /* ---------- Game screen (mirrors the reference layout) ---------- */

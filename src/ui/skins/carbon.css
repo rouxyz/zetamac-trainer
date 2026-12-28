@@ -5,39 +5,38 @@
 :root[data-skin="carbon"],
 [data-for="carbon"] {
 	--bg: #2c3aad;
-	--bg-veil: rgb(36 48 148 / 92%);
+	--bg-veil: rgb(32 42 138 / 94%);
 	--bg-bar: #222e92;
 	--fg: #f6f4ff;
-	--fg2: #c6ccff;
+	--fg2: #cdd3ff;
 	--fg3: #9aa4f0;
-	--surface: #3846bd;
-	--surface2: #1f2a86;
-	--line: #4f5cce;
-	--input-line: #f7c6d4;
+	--surface: #242f98;
+	--surface2: #1a2375;
+	--line: #5562d2;
+	--input-line: #f9cbd8;
 	--accent: #ffc9d9;
 	--good: #a4f2c4;
-	--bad: #ffb4a4;
+	--bad: #ffb38c;
 	--warn: #ffe39a;
-	--close-bg: #f7c6d4;
+	--close-bg: #f9cbd8;
 	--close-fg: #222e92;
-	--btn-bg: #f7c6d4;
+	--btn-bg: #f9cbd8;
 	--btn-fg: #222e92;
 	--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
 	--display: "Courier Prime", "Courier New", monospace;
 	--display-w: 700;
-	--ground: linear-gradient(rgb(255 255 255 / 4%) 1px, transparent 1px);
-	--ground-size: 100% 3px;
-	--b-radius: 2px;
+	--ground: none;
+	--b-radius: 0;
 	--b-clip: none;
-	--b-press: translate(3px, 3px); /* the sheets line up */
+	--b-press: translate(6px, 6px); /* down onto the copies, until the sheets line up */
 	--b1-ink: #222e92;
 	--b1-fill: #f9cbd8;
 	--b1-border: 0;
-	--b1-shadow: 4px 4px 0 -1px #fff3b8, 4px 4px 0 0 #222e92, 8px 8px 0 -2px #fff;
+	--b1-shadow: 3px 3px 0 #ffe88f, 6px 6px 0 #fff;
 	--b2-ink: #f6f4ff;
 	--b2-fill: #2c3aad;
-	--b2-border: 1.5px solid #c6ccff;
-	--b2-shadow: 3px 3px 0 #2c3aad, 3px 3px 0 1.5px #c6ccff;
+	--b2-border: 1.5px solid #cdd3ff;
+	--b2-shadow: 5px 5px 0 -1px #1a2375, 5px 5px 0 0 #8c97ec;
 	color-scheme: dark;
 }
 
@@ -46,33 +45,248 @@
 	--series-2: #ffe066;
 }
 
-[data-skin="carbon"] h1 {
-	font-size: 27px;
+/* Where you should be is typed in dots, so that it can be told from your own line without the colour */
+:root[data-skin="carbon"] .chart path[stroke="var(--series-2)"] {
+	stroke-width: 3.2px;
+	stroke-dasharray: 0 5.5;
+	stroke-linecap: round;
 }
 
-[data-skin="carbon"] .card {
-	border: 0;
-	border-left: 2px dashed var(--fg2); /* torn off its stub */
-	border-radius: 0;
+:root[data-skin="carbon"] .chart path.you {
+	stroke-width: 2.5px;
+}
+
+:root[data-skin="carbon"] .chart :is(.specks circle, .speck) {
+	fill-opacity: 0.7;
+}
+
+:root[data-skin="carbon"] .key.expected {
+	border-top: 3px dotted var(--series-2);
+}
+
+/* ---------- Buttons: a top sheet and the copies under it ---------- */
+
+/* Room for the copies, so that they never touch a neighbour. The theme picker's samples are spans. */
+[data-skin="carbon"] .btn:not(span),
+[data-for="carbon"] .btn {
+	margin-right: 6px;
+	margin-bottom: 6px;
+}
+
+/* The picker's narrowest cards still have room for the copies */
+[data-for="carbon"] .btn {
+	padding: 0 10px;
+}
+
+[data-for="carbon"] .skin-number {
+	font-size: 32px;
+}
+
+[data-skin="carbon"] .btn.small {
+	min-height: 44px;
+	padding: 0 16px;
+	font-size: 15px;
+}
+
+/* Two next to each other, on one line at 390px */
+[data-skin="carbon"] .picture-box .btn {
+	padding: 0 8px;
 }
 
 [data-skin="carbon"] .btn.big {
+	--b1-shadow: 4px 4px 0 #ffe88f, 8px 8px 0 #fff;
+	--b-press: translate(8px, 8px);
 	width: calc(100% - 8px);
+	margin-right: 8px;
+	margin-bottom: 8px;
+	padding: 0 8px;
+	font-size: min(24px, 6.7vw);
 }
 
-[data-skin="carbon"] .chip {
+/* The long ones, such as "Start the full game · 2 minutes", stay on one line */
+[data-skin="carbon"] .btn.big:not(.primary) {
+	--b-press: translate(6px, 6px);
+	min-height: 54px;
+	font-size: min(17.5px, 4.5vw);
+	letter-spacing: -0.2px;
+}
+
+/* The typewriter's capitals sit high in their line */
+[data-skin="carbon"] .btn:not(.option):not(span),
+[data-skin="carbon"] .chip,
+[data-for="carbon"] .btn {
+	padding-top: 0.16em;
+}
+
+/* No copy under these: what they delete does not come back */
+[data-skin="carbon"] .btn.danger {
+	--b2-border: 1.5px dashed var(--bad);
+	--b2-shadow: none;
+	--b-press: translate(1px, 1px);
+}
+
+[data-skin="carbon"] .btn.option::before {
 	border-radius: 0;
+}
+
+[data-skin="carbon"] .btn.option {
+	width: calc(100% - 6px);
+	margin-bottom: 14px;
+}
+
+[data-skin="carbon"] .btn.quiet {
+	--b-press: none;
+	margin-right: 0;
+}
+
+[data-skin="carbon"] .btn:is(:active, :focus-visible, :disabled)::before {
+	box-shadow: none;
+}
+
+/* Where the button was before it moved: a tap on its edge must still end on it */
+[data-skin="carbon"] .btn:active::after {
+	content: "";
+	position: absolute;
+	inset: -8px 0 0 -8px;
+}
+
+/* ---------- Choices and boxes to fill in ---------- */
+
+[data-skin="carbon"] .chip {
+	min-height: 44px;
 	border: 1.5px solid var(--fg3);
+	border-radius: 0;
 	font-family: var(--display);
 	font-weight: 700;
 }
 
 [data-skin="carbon"] .chip[aria-pressed="true"] {
+	border-color: #f9cbd8;
 	background: #f9cbd8;
 	color: #222e92;
 }
 
-/* The page you are on is the slip pulled up out of the pad */
+[data-skin="carbon"] select,
+[data-skin="carbon"] .stack input,
+[data-skin="carbon"] .field input[type="number"] {
+	height: 44px;
+	border: 1.5px solid var(--fg3);
+	border-radius: 0;
+	background-color: var(--surface2);
+	font-family: var(--display);
+	font-size: 17px;
+	font-weight: 700;
+}
+
+[data-skin="carbon"] .range-pair input[type="number"] {
+	width: min(84px, 22vw);
+}
+
+[data-skin="carbon"] .spread > select {
+	min-width: 0;
+	margin-bottom: 10px;
+	text-overflow: ellipsis;
+}
+
+[data-skin="carbon"] select {
+	padding: 0 34px 0 12px;
+	background-image: linear-gradient(45deg, transparent 50%, var(--fg) 50%), linear-gradient(-45deg, transparent 50%, var(--fg) 50%);
+	background-position: right 18px top 50%, right 12px top 50%;
+	background-repeat: no-repeat;
+	background-size: 6px 6px;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+[data-skin="carbon"] input[type="checkbox"] {
+	position: relative;
+	flex: none;
+	width: 26px;
+	height: 26px;
+	margin: 0;
+	border: 1.5px solid var(--fg3);
+	border-radius: 0;
+	background: var(--surface2);
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+[data-skin="carbon"] input[type="checkbox"]:checked {
+	border-color: #f9cbd8;
+	background: #f9cbd8;
+}
+
+[data-skin="carbon"] input[type="checkbox"]:checked::before {
+	content: "";
+	position: absolute;
+	left: 7px;
+	top: 2px;
+	width: 6px;
+	height: 12px;
+	border: solid #222e92;
+	border-width: 0 3px 3px 0;
+	transform: rotate(42deg);
+}
+
+/* A thumb needs more than the box */
+[data-skin="carbon"] input[type="checkbox"]::after {
+	content: "";
+	position: absolute;
+	inset: -10px;
+}
+
+[data-skin="carbon"] .spread > input[type="checkbox"] {
+	align-self: center;
+}
+
+[data-skin="carbon"] :is(.row, .field) + p {
+	margin-top: 10px;
+}
+
+/* ---------- Sheets of paper ---------- */
+
+/* Torn off a pad along the top. Three classes, to hold on top of a picture as well. */
+:root[data-skin="carbon"] .card,
+:root[data-skin="carbon"] .sheet {
+	--sheet: var(--surface);
+	padding-top: 22px;
+	border: 0;
+	border-radius: 0;
+	background: radial-gradient(circle at 50% 0, transparent 2.6px, var(--sheet) 3.2px) 0 0 / 10px 5px repeat-x, linear-gradient(var(--sheet), var(--sheet)) 0 5px / 100% calc(100% - 5px) no-repeat;
+}
+
+:root[data-picture][data-skin="carbon"] #app .card {
+	--sheet: var(--bg-veil);
+}
+
+:root[data-picture][data-skin="carbon"] #app :is(.chart, .scroll-x, .insights) {
+	border-radius: 0;
+}
+
+[data-skin="carbon"] :is(.badge, .beta, .key-icon, .meter, .meter > div, .leak .bar, .mini, .mini-start, .mini-input) {
+	border-radius: 0;
+}
+
+[data-skin="carbon"] :is(.beta, .key-icon) {
+	border-color: var(--fg3);
+}
+
+[data-skin="carbon"] #toast {
+	border-radius: 0;
+	background: #ffe88f;
+	box-shadow: 3px 3px 0 #fff;
+	color: #222e92;
+	font-weight: 600;
+}
+
+[data-skin="carbon"] .chart .tip {
+	border-radius: 0;
+	background: #fff;
+	color: #222e92;
+}
+
+/* ---------- The page you are on is the slip pulled up out of the pad ---------- */
+
 [data-skin="carbon"] #tabs a[aria-current="page"] {
 	color: #222e92;
 }
@@ -80,14 +294,24 @@
 [data-skin="carbon"] #tabs a[aria-current="page"]::before {
 	content: "";
 	position: absolute;
-	inset: -7px 7% 0;
+	inset: -8px 2px calc(-1 * env(safe-area-inset-bottom));
 	z-index: -1;
 	background: #f9cbd8;
 }
 
+[data-skin="carbon"] #tabs a:focus-visible {
+	outline-offset: -4px;
+}
+
+[data-skin="carbon"] #tabs a[aria-current="page"]:focus-visible {
+	outline-color: #222e92;
+}
+
+/* ---------- The score: a typed slip ---------- */
+
 .slip {
 	position: relative;
-	margin: 4px 10px 28px 0;
+	margin: 4px 10px 32px 0;
 }
 
 /* The copies underneath */
@@ -97,23 +321,36 @@
 	position: absolute;
 	inset: 0;
 	background: #fff;
-	transform: translate(10px, 9px);
+	transform: translate(10px, 10px);
 }
 
 .slip::after {
-	background: #fff0ae;
+	background: #ffe88f;
 	transform: translate(5px, 5px);
 }
 
 .slip-paper {
 	position: relative;
 	z-index: 1;
-	padding: 20px 20px 14px;
-	/* holes along the top, where it was in the pad */
-	background: radial-gradient(circle at 50% 50%, #fff0ae 3.4px, transparent 4px) 4px 3px / 20px 11px repeat-x, #f9cbd8;
+	padding: 24px 20px 14px;
 	color: #222e92;
 	font-family: var(--display);
 	font-weight: 700;
+}
+
+/* Holes along the top, where it was in the pad. The yellow copy shows through. */
+.slip-paper,
+[data-skin="carbon"] #overlay .hero {
+	background: radial-gradient(circle at 50% 50%, #ffe88f 3px, transparent 3.6px) 0 5px / 20px 10px round no-repeat, #f9cbd8;
+}
+
+/* Printed in red on every slip of a pad */
+.slip-no {
+	position: absolute;
+	top: 27px;
+	left: 20px;
+	color: #a51220;
+	font-size: 17px;
 }
 
 .slip-row {
@@ -126,38 +363,60 @@
 
 .slip-row i {
 	flex: 1;
-	border-bottom: 2px dotted #7f86c9;
+	border-bottom: 2px dotted #6a72bd;
 }
 
 .slip-main {
+	margin: 0 0 8px;
 	line-height: 1;
-	margin: 4px 0 8px;
 }
 
-.slip-main > :last-child {
-	font-size: 84px;
+.slip-big {
+	font-size: min(84px, 21vw);
 	letter-spacing: -3px;
 }
 
+/* A typewriter never hits quite the same line twice */
+.slip-big .digit:nth-child(2n),
+[data-skin="carbon"] #overlay .hero .digit:nth-child(2n) {
+	transform: translateY(2px) rotate(0.8deg);
+}
+
 [data-skin="carbon"] #overlay .hero {
+	width: -moz-fit-content;
 	width: fit-content;
-	margin: 14px auto 0;
-	padding: 22px 34px 8px;
-	background: #f9cbd8;
-	box-shadow: 5px 5px 0 #fff0ae, 10px 9px 0 #fff;
+	margin: 14px auto 24px;
+	padding: 26px 34px 8px;
+	box-shadow: 5px 5px 0 #ffe88f, 10px 10px 0 #fff;
 	color: #222e92;
 	font-size: 96px;
 	letter-spacing: -4px;
 }
 
-/* The play screen, if it matches */
+/* ---------- The play screen, if it matches ---------- */
 
 [data-play-skin][data-skin="carbon"] .g-input { border-color: transparent; border-radius: 0; background: #f9cbd8; color: #222e92; caret-color: #222e92; }
-[data-play-skin][data-skin="carbon"] .g-input.wrong { color: #b3121f; }
-[data-play-skin][data-skin="carbon"] .g-input::placeholder { color: #6a72bd; }
+[data-play-skin][data-skin="carbon"] .g-input.wrong { border-color: #a51220; color: #a51220; }
+[data-play-skin][data-skin="carbon"] .g-input::placeholder { color: #444ea4; }
+[data-play-skin][data-skin="carbon"] .g-sign { border-radius: 0; }
+
+@media (max-width: 359px) {
+	[data-skin="carbon"] select {
+		padding: 0 28px 0 8px;
+		font-family: var(--font);
+		font-size: 16px;
+	}
+}
 
 @media (min-width: 900px) {
+	/* Pulled out sideways, past the edge of the pad */
 	[data-skin="carbon"] #tabs a[aria-current="page"]::before {
-		inset: 0 -14px 0 0;
+		inset: 0 -26px 0 -14px;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin="carbon"] .btn::before {
+		transition: box-shadow 0.09s ease-out;
 	}
 }

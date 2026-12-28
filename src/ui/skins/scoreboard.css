@@ -1,4 +1,5 @@
-/* Scoreboard: a village cricket ground. Green planks and painted tin plates on hooks. */
+/* Scoreboard: a village cricket ground. White paint on green planks, and tin plates on hooks.
+   Black tin carries numbers and the other buttons, white tin what is chosen or comes next. */
 
 @font-face { font-family: "Big Shoulders"; font-weight: 400 900; font-display: swap; src: url("../fonts/big-shoulders-800.woff2") format("woff2"); }
 @font-face { font-family: "Barlow"; font-weight: 400 500; font-display: swap; src: url("../fonts/barlow-500.woff2") format("woff2"); }
@@ -6,156 +7,532 @@
 
 :root[data-skin="scoreboard"],
 [data-for="scoreboard"] {
-	--bg: #144434;
-	--bg-veil: rgb(14 52 40 / 92%);
-	--bg-bar: #0d3226;
+	--bg: #17493a;
+	--bg-veil: rgb(11 42 32 / 93%);
+	--bg-bar: #0b2a20;
 	--fg: #fdfdf5;
-	--fg2: #b4d2c3;
-	--fg3: #86ab99;
-	--surface: #1b5441;
-	--surface2: #0d3226;
-	--line: #2f6b56;
-	--input-line: #b4d2c3;
+	--fg2: #c0d9cd;
+	--fg3: #93b5a5;
+	--surface: #0b2a20;
+	--surface2: #0b2a20;
+	--line: #3f7763;
+	--input-line: #7fa796;
 	--accent: #ffe08a;
 	--good: #a6eba0;
 	--bad: #ffa294;
 	--warn: #ffe08a;
-	--close-bg: #0b0f0d;
+	--close-bg: #121614;
 	--close-fg: #fdfdf5;
-	--btn-bg: #fdfdf5;
-	--btn-fg: #0b0f0d;
+	--btn-bg: #f7f6ea;
+	--btn-fg: #121614;
 	--font: "Barlow", "Avenir Next Condensed", -apple-system, sans-serif;
 	--display: "Big Shoulders", "Avenir Next Condensed", Impact, sans-serif;
 	--display-w: 800;
-	--ground: linear-gradient(90deg, rgb(0 0 0 / 26%) 2px, rgb(255 255 255 / 6%) 2px 3px, transparent 3px); /* planks */
-	--ground-size: 78px 100%;
-	--b-radius: 3px;
+
+	/* Three planks. The middle one is in the middle of the page, so that no seam runs through a sum. */
+	--ground: linear-gradient(90deg, rgb(0 0 0 / 20%) 2px, rgb(255 255 255 / 5%) 2px 3px, transparent 3px 124px, rgb(0 0 0 / 20%) 124px 126px, rgb(255 255 255 / 5%) 126px 127px, rgb(255 255 255 / 2%) 127px 248px, rgb(0 0 0 / 20%) 248px 250px, rgb(255 255 255 / 5%) 250px 251px, rgb(0 0 0 / 6%) 251px);
+	--ground-size: 372px 100%;
+	--ground-x: 50%;
+
+	--tin: #121614;
+	--tin-edge: inset 0 0 0 1px #333b37, inset 0 -2px 0 #050706; /* folded over all round */
+	--white-tin-edge: inset 0 0 0 1px #dcdccd, inset 0 -2px 0 #c3c4b4;
+	--hangs: 0 2px 1px rgb(0 0 0 / 35%), 2px 6px 7px rgb(0 0 0 / 28%);
+	--hook: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18' fill='none' stroke-linecap='round'%3E%3Cpath d='M6 4v9a2.7 2.7 0 0 0 5.4 0v-2' stroke='%23000' stroke-opacity='.4' stroke-width='2.8'/%3E%3Ccircle cx='4.8' cy='3.2' r='2.7' fill='%23a3afa9'/%3E%3Cpath d='M4.8 3v8.7a2.7 2.7 0 0 0 5.4 0V9.6' stroke='%237b8882' stroke-width='2.8'/%3E%3Cpath d='M4.5 2.6v9a2.8 2.8 0 0 0 5.4 .6V9.6' stroke='%23e6ece8' stroke-width='1.1'/%3E%3C/svg%3E");
+
+	--b-radius: 2px;
 	--b-clip: none;
-	--b-press: rotate(-0.6deg) translateY(1px); /* it hangs from two hooks */
-	--b1-ink: #0b0f0d;
-	--b1-fill: radial-gradient(circle at 14px 9px, #144434 2.6px, transparent 3.2px), radial-gradient(circle at calc(100% - 14px) 9px, #144434 2.6px, transparent 3.2px), #fdfdf5;
+	--b-press: perspective(420px) rotateX(-20deg); /* it hangs from the top, so the bottom goes in */
+	--b1-ink: #121614;
+	--b1-fill: radial-gradient(circle at 19px 6px, #0b2a20 3.4px, transparent 4px), radial-gradient(circle at calc(100% - 19px) 6px, #0b2a20 3.4px, transparent 4px), #f7f6ea;
 	--b1-border: 0;
-	--b1-shadow: 0 3px 0 rgb(0 0 0 / 45%);
+	--b1-shadow: var(--white-tin-edge), var(--hangs);
 	--b2-ink: #fdfdf5;
-	--b2-fill: radial-gradient(circle at 11px 8px, #2f6b56 2.2px, transparent 2.8px), radial-gradient(circle at calc(100% - 11px) 8px, #2f6b56 2.2px, transparent 2.8px), #0b0f0d;
+	--b2-fill: radial-gradient(circle at 19px 6px, #2b6150 3.4px, transparent 4px), radial-gradient(circle at calc(100% - 19px) 6px, #2b6150 3.4px, transparent 4px), var(--tin);
 	--b2-border: 0;
-	--b2-shadow: 0 3px 0 rgb(0 0 0 / 40%);
+	--b2-shadow: var(--tin-edge), var(--hangs);
 	color-scheme: dark;
 }
 
-:root[data-skin="scoreboard"] .chart {
-	--series-1: #fdfdf5;
-	--series-2: #ffb35c;
+:root[data-skin="scoreboard"] {
+	--page: var(--bg);
+	--picked: var(--fg);
 }
 
-[data-skin="scoreboard"] :is(h1, h2) {
+/* ---------- Lettering ---------- */
+
+[data-skin="scoreboard"] h1 {
+	font-size: 34px;
+}
+
+[data-skin="scoreboard"] h2 {
 	font-size: 26px;
 	letter-spacing: 0.2px;
 }
 
-[data-skin="scoreboard"] .home > h1 {
-	font-size: 34px;
+/* Barlow is narrow, so small print is a size up. */
+[data-skin="scoreboard"] :is(.small, table, details > summary) {
+	font-size: 15px;
 }
+
+[data-skin="scoreboard"] :is(.badge, .legend, .chart-caption, .tile .k, .compare .k, th, .skin-note) {
+	font-size: 14px;
+}
+
+[data-skin="scoreboard"] .tile .v {
+	font-size: 27px;
+	line-height: 1.1;
+}
+
+[data-skin="scoreboard"] .beta {
+	border-color: var(--input-line);
+	border-radius: 2px;
+}
+
+/* ---------- Buttons: plates that swing on their hooks ---------- */
 
 [data-skin="scoreboard"] .btn {
 	font-size: 20px;
+	transform-origin: 50% 6px;
+}
+
+[data-skin="scoreboard"] .btn.small {
+	min-height: 44px;
+	padding: 3px 20px 0;
+	font-size: 19px;
 }
 
 [data-skin="scoreboard"] .btn.big {
-	min-height: 68px;
-	font-size: 34px;
+	min-height: 70px;
+	font-size: 36px;
 }
 
-[data-skin="scoreboard"] .card {
-	border: 0;
-	border-radius: 0;
-	background: var(--surface2);
+/* "Start the full game · 2 minutes" on one line, from 320px up */
+[data-skin="scoreboard"] .stack-buttons .btn.big {
+	font-size: min(28px, 6.9vw);
 }
 
+[data-skin="scoreboard"] .stack-buttons .btn + .btn {
+	margin-top: 16px;
+}
+
+[data-skin="scoreboard"] .row {
+	row-gap: 14px;
+}
+
+[data-skin="scoreboard"] .row + p {
+	margin-top: 12px;
+}
+
+[data-skin="scoreboard"] .btn::after,
+[data-for="scoreboard"] .btn::after {
+	content: "";
+	position: absolute;
+	inset: -5px 13px auto;
+	height: 15px;
+	background: var(--hook) 0 0 / 11.7px 15px no-repeat, var(--hook) 100% 0 / 11.7px 15px no-repeat;
+	pointer-events: none;
+}
+
+[data-skin="scoreboard"] .btn.big::after {
+	inset: -7px 11px auto;
+	height: 18px;
+	background-size: 14px 18px;
+}
+
+[data-skin="scoreboard"] :is(.btn.quiet, .option)::after,
+[data-skin="scoreboard"] .skin-card:not([data-for="scoreboard"]) .btn::after {
+	content: none;
+}
+
+[data-skin="scoreboard"] .skin-card .btn {
+	font-size: 17px;
+}
+
+[data-skin="scoreboard"] .btn:active:not(:disabled)::before {
+	box-shadow: var(--tin-edge), 0 1px 1px rgb(0 0 0 / 45%);
+}
+
+[data-skin="scoreboard"] .btn.primary:active:not(:disabled)::before {
+	box-shadow: var(--white-tin-edge), 0 1px 1px rgb(0 0 0 / 45%);
+}
+
+[data-skin="scoreboard"] .option::before {
+	border-radius: 2px;
+	background: var(--tin);
+}
+
+/* Choices are painted on the board, and the one that applies has a plate hung on it. */
 [data-skin="scoreboard"] .chip {
-	border-radius: 3px;
-	border-color: transparent;
-	background: #0b0f0d;
-	color: #fdfdf5;
-	font-weight: 700;
+	min-height: 44px;
+	border: 1.5px solid var(--input-line);
+	border-radius: 2px;
+	font-weight: 600;
+	transform-origin: 50% 4px;
 }
 
 [data-skin="scoreboard"] .chip[aria-pressed="true"] {
-	background: #fdfdf5;
-	color: #0b0f0d;
+	border-color: transparent;
+	background: radial-gradient(circle at 50% 5px, #0b2a20 2.6px, transparent 3.2px) border-box, #f7f6ea border-box;
+	box-shadow: var(--white-tin-edge), var(--hangs);
+}
+
+[data-skin="scoreboard"] .chip[aria-pressed="true"]::after {
+	content: "";
+	position: absolute;
+	top: -8px;
+	left: calc(50% - 6px);
+	width: 11px;
+	height: 14px;
+	background: var(--hook) 0 0 / 100% 100%;
+}
+
+[data-skin="scoreboard"] .chip:active {
+	transform: var(--b-press);
+}
+
+/* ---------- Boards: what needs a quiet ground ---------- */
+
+[data-skin="scoreboard"] .card {
+	border: 2px solid var(--input-line);
+	border-radius: 0;
+}
+
+/* Seams behind a chart or a table would look like lines of it. */
+[data-skin="scoreboard"] :is(.chart, table) {
+	--bg: #0b2a20;
+	background: var(--bg);
+}
+
+[data-skin="scoreboard"] .chart {
+	--series-1: #fdfdf5;
+	--series-2: #ffb35c;
+	padding: 14px 10px 10px;
+}
+
+[data-skin="scoreboard"] .chart .axis text {
+	font-size: 11.5px;
+}
+
+[data-skin="scoreboard"] .chart .tip {
+	margin: 14px 0 0 10px;
+	border: 1px solid var(--input-line);
+	border-radius: 2px;
+	background: var(--tin);
+	font-size: 14px;
+}
+
+/* Where you should be: dots, so that it shows on either side of your own line where they meet. */
+[data-skin="scoreboard"] .chart path[stroke="var(--series-2)"] {
+	stroke-width: 4;
+	stroke-dasharray: 0 6;
+	stroke-linecap: round;
+}
+
+[data-skin="scoreboard"] .chart :is(.speck, .specks circle) {
+	fill-opacity: 0.75;
+}
+
+/* The goal's label can lie across the line for today. */
+[data-skin="scoreboard"] .chart .mark-label {
+	paint-order: stroke;
+	stroke: var(--bg);
+	stroke-width: 4px;
+	stroke-linejoin: round;
+}
+
+[data-skin="scoreboard"] .key.expected {
+	border-top: 4px dotted var(--series-2);
+}
+
+[data-skin="scoreboard"] .number-line {
+	margin-bottom: 0;
+}
+
+[data-skin="scoreboard"] .number-line + p {
+	margin-top: 14px;
+}
+
+[data-skin="scoreboard"] .number-line + .chart {
+	margin-top: 0;
+	padding-top: 0;
+}
+
+[data-skin="scoreboard"] :is(th, td):first-child {
+	padding-left: 12px;
+}
+
+[data-skin="scoreboard"] :is(th, td):last-child {
+	padding-right: 12px;
+}
+
+[data-skin="scoreboard"] :is(tr:last-child td, .leak:last-child, .card .insights li:last-child) {
+	border-bottom: 0;
+}
+
+:root[data-skin="scoreboard"][data-picture] :is(.card, .chart, .scroll-x, .insights) {
+	border-radius: 0;
+}
+
+:root[data-skin="scoreboard"][data-picture] .scroll-x {
+	padding: 0;
+}
+
+[data-skin="scoreboard"] .badge {
+	border: 1px solid var(--line);
+	border-radius: 2px;
+	background: var(--tin);
+}
+
+[data-skin="scoreboard"] .meter {
+	height: 12px;
+	border: 1px solid var(--input-line);
+	border-radius: 0;
+	background: var(--tin);
+}
+
+[data-skin="scoreboard"] .meter > div {
+	border-radius: 0;
+	background: var(--fg);
+}
+
+[data-skin="scoreboard"] .leak .bar {
+	border-radius: 0;
+}
+
+[data-skin="scoreboard"] .sheet {
+	border-top: 3px solid var(--fg);
+	border-radius: 0;
+}
+
+[data-skin="scoreboard"] #toast {
+	border-radius: 2px;
+	background: var(--tin);
+	box-shadow: var(--tin-edge), var(--hangs);
+	font-size: 16px;
+}
+
+/* ---------- Fields ---------- */
+
+[data-skin="scoreboard"] :is(input[type="number"], input[type="text"], input[type="password"], select):not(.g-input) {
+	height: 44px;
+	border: 1.5px solid var(--input-line);
+	border-radius: 2px;
+	background-color: var(--tin);
+	color: var(--fg);
+}
+
+[data-skin="scoreboard"] .spread > select {
+	margin-bottom: 12px;
+}
+
+[data-skin="scoreboard"] input[type="number"] {
+	font-family: var(--display);
+	font-size: 22px;
+	font-weight: var(--display-w);
+}
+
+[data-skin="scoreboard"] select {
+	padding: 0 34px 0 12px;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23fdfdf5' stroke-width='2'/%3E%3C/svg%3E") right 12px center / 12px 8px no-repeat;
+	font-size: 16px;
+	font-weight: 600;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+/* 28px to look at and 44px to hit: the border is clear, and the painted line is a shadow inside it. */
+[data-skin="scoreboard"] input[type="checkbox"] {
+	flex: none;
+	align-self: center;
+	width: 44px;
+	height: 44px;
+	margin: -6px -8px -6px 0;
+	border: 8px solid transparent;
+	border-radius: 10px;
+	outline-offset: -5px;
+	background: var(--tin) padding-box;
+	box-shadow: inset 0 0 0 2px var(--input-line);
+	cursor: pointer;
+	-webkit-appearance: none;
+	appearance: none;
+}
+
+[data-skin="scoreboard"] input[type="checkbox"]:checked {
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 13l5.5 5.5L20 6' fill='none' stroke='%23121614' stroke-width='4'/%3E%3C/svg%3E") center / 22px no-repeat padding-box, #f7f6ea padding-box;
+	box-shadow: none;
+}
+
+[data-skin="scoreboard"] .steps li::before {
+	border-radius: 2px;
+	background: var(--tin);
+	box-shadow: var(--tin-edge);
+	color: var(--fg);
+}
+
+/* ---------- The bar with the pages ---------- */
+
+[data-skin="scoreboard"] #tabs {
+	border-color: var(--input-line);
 }
 
 [data-skin="scoreboard"] #tabs a[aria-current="page"]::before {
 	content: "";
 	position: absolute;
-	inset: 5px 9% 4px;
+	inset: 4px 6%;
 	z-index: -1;
-	border-radius: 3px;
-	background: #0b0f0d;
+	border-radius: 2px;
+	background: var(--tin);
+	box-shadow: var(--tin-edge), 0 2px 3px rgb(0 0 0 / 40%);
 }
+
+/* ---------- The scoreboard itself ----------
+   Drawn in units of --u, which is 1px on a 390px phone, so that it scales like a picture. */
 
 .board {
-	padding: 14px 16px 16px;
-	border: 3px solid #fdfdf5;
-	background: #0d3226;
+	--u: min(calc((100vw - 32px) / 358), 1.12px);
+	padding: calc(10 * var(--u)) calc(13 * var(--u)) calc(14 * var(--u));
+	border: 3px solid var(--fg);
+	background: var(--surface);
+	color: var(--fg);
+	font-family: var(--display);
+	font-weight: var(--display-w);
+	line-height: 1;
 }
 
-.board-row {
+.board-main,
+.board-rest {
 	display: flex;
-	align-items: center;
+	flex-wrap: wrap;
 	justify-content: space-between;
-	gap: 12px;
-	margin-top: 10px;
-	color: #fdfdf5;
-	font-size: 22px;
-	font-weight: 700;
 }
 
 .board-main {
-	margin-top: 0;
-	font-size: 27px;
+	align-items: center;
+	font-size: calc(32 * var(--u));
 }
 
-.plates {
-	display: flex;
-	gap: 5px;
+.board-main .board-label {
+	width: min-content;
+	padding-top: calc(9 * var(--u));
 }
 
-.plates .digit,
-[data-skin="scoreboard"] #overlay .digit {
-	position: relative;
-	width: 38px;
-	padding: 9px 0 3px;
-	border-radius: 2px;
-	background: radial-gradient(circle at 50% 6px, #0d3226 2px, transparent 2.6px), linear-gradient(#262c29, #0b0f0d 60%);
-	box-shadow: 0 2px 0 rgb(0 0 0 / 50%);
-	color: #fdfdf5;
-	font-family: var(--display);
-	font-size: 36px;
-	font-weight: 800;
-	line-height: 1;
-	text-align: center;
+.board-rest {
+	margin-top: calc(18 * var(--u));
+	font-size: calc(18 * var(--u));
 }
 
-.board-main .digit {
-	width: 66px;
-	padding: 14px 0 6px;
-	font-size: 76px;
-}
-
+/* Every place has its hook, and the plates cover those in use, from the right.
+   --k is the scale: a plate is 76 by 112, and hangs from 9 above its top. */
+.plates,
 [data-skin="scoreboard"] #overlay .hero {
+	--k: var(--u);
+	--places: 3;
 	display: flex;
-	justify-content: center;
-	gap: 7px;
-}
-
-[data-skin="scoreboard"] #overlay .digit {
-	width: 84px;
-	padding: 16px 0 8px;
-	font-size: 100px;
+	align-items: flex-end;
+	justify-content: flex-end;
+	width: -webkit-fit-content;
+	width: fit-content;
+	min-width: calc(82 * var(--places) * var(--k));
+	height: calc(121 * var(--k));
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 82 121' fill='none' stroke-linecap='round'%3E%3Cpath d='M3 9h76v112H3z' fill='%23061d16'/%3E%3Cg transform='translate(31.4 0) scale(1.286)'%3E%3Cpath d='M7 5v9a2.7 2.7 0 0 0 5.4 0v-2' stroke='%23000' stroke-opacity='.5' stroke-width='2.8'/%3E%3Ccircle cx='4.8' cy='3.2' r='2.7' fill='%23a3afa9'/%3E%3Cpath d='M4.8 3v8.7a2.7 2.7 0 0 0 5.4 0V9.6' stroke='%237b8882' stroke-width='2.8'/%3E%3Cpath d='M4.5 2.6v9a2.8 2.8 0 0 0 5.4 .6V9.6' stroke='%23e6ece8' stroke-width='1.1'/%3E%3C/g%3E%3C/svg%3E") 100% 0 / calc(82 * var(--k)) calc(121 * var(--k)) repeat-x content-box, var(--surface);
 	letter-spacing: 0;
 }
 
-/* The play screen, if it matches */
+.board-rest .plates {
+	--k: calc(0.4 * var(--u));
+	margin-top: calc(3 * var(--u));
+}
 
-[data-play-skin][data-skin="scoreboard"] .g-input { border-color: transparent; background: #0b0f0d; }
+.board-days .plates {
+	--places: 2;
+}
+
+.plates .digit,
+[data-skin="scoreboard"] #overlay .digit,
+[data-for="scoreboard"] .digit {
+	position: relative;
+	width: calc(76 * var(--k));
+	height: calc(112 * var(--k));
+	margin: 0 calc(3 * var(--k));
+	padding-top: calc(12 * var(--k));
+	border-radius: 2px;
+	background: radial-gradient(circle at 50% calc(7 * var(--k)), #2b6150 calc(4.5 * var(--k)), transparent calc(5 * var(--k))), var(--tin);
+	box-shadow: var(--tin-edge), var(--hangs);
+	color: var(--fg);
+	font-family: var(--display);
+	font-size: calc(100 * var(--k));
+	font-weight: var(--display-w);
+	line-height: calc(100 * var(--k));
+	text-align: center;
+	transform-origin: 50% calc(7 * var(--k));
+}
+
+.plates .digit::before,
+[data-skin="scoreboard"] #overlay .digit::before,
+[data-for="scoreboard"] .digit::before {
+	content: "";
+	position: absolute;
+	top: calc(-9 * var(--k));
+	left: calc(50% - 9.6 * var(--k));
+	width: calc(18 * var(--k));
+	height: calc(23.15 * var(--k));
+	background: var(--hook) 0 0 / 100% 100%;
+}
+
+/* One hook each, so none hangs quite straight. */
+.plates .digit:nth-last-child(odd),
+[data-skin="scoreboard"] #overlay .digit:nth-last-child(odd) {
+	transform: rotate(0.7deg);
+}
+
+.plates .digit:nth-last-child(even),
+[data-skin="scoreboard"] #overlay .digit:nth-last-child(even) {
+	transform: rotate(-0.8deg);
+}
+
+[data-skin="scoreboard"] #overlay .hero {
+	--k: min(calc((100vw - 72px) / 246), 1.1px);
+	box-sizing: content-box;
+	max-width: calc(100% - 32px);
+	margin: 12px auto 0;
+	padding: 10px 13px 14px;
+	border: 3px solid var(--fg);
+}
+
+[data-for="scoreboard"] .skin-number {
+	--k: 0.38px;
+	display: flex;
+}
+
+[data-skin="scoreboard"] :is(.mini, .mini-start, .mini-input) {
+	border-radius: 2px;
+}
+
+[data-skin="scoreboard"] .mini-home b {
+	font-family: var(--display);
+	font-weight: var(--display-w);
+}
+
+/* ---------- The play screen, if it matches ---------- */
+
+[data-skin="scoreboard"] :is(#overlay, .mini),
+[data-play-skin][data-skin="scoreboard"] .game {
+	background-position: 50% 0;
+}
+
+[data-play-skin][data-skin="scoreboard"] :is(.g-input, .mini-input) {
+	background: var(--tin);
+}
+
+/* ---------- Motion: in at once, and back with a swing ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+	[data-skin="scoreboard"] :is(.btn, .chip) {
+		transition: transform 0.5s cubic-bezier(0.3, 2.4, 0.5, 1);
+	}
+
+	[data-skin="scoreboard"] :is(.btn, .chip):active {
+		transition: transform 0.06s ease-out;
+	}
+}

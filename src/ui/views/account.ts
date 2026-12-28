@@ -122,6 +122,7 @@ function createForm(root: HTMLElement, body: HTMLElement): void {
 					if (choice === "no") return;
 					try {
 						await submit("Creating your account…", () => signUp(name, pass.input.value, { token, answer: letters.input.value }, choice === "replace"));
+						await loadPictures(); // the last person's are gone if their games are
 						toast("Account created");
 						renderAccount(root);
 					} catch {
@@ -167,6 +168,7 @@ function loginForm(root: HTMLElement, body: HTMLElement, name = ""): void {
 					if (choice === "no") return;
 					try {
 						await submit("Logging in and fetching your games…", () => logIn(name, pass.input.value, choice === "replace"));
+						await loadPictures();
 						toast("Logged in");
 						renderAccount(root);
 					} catch {

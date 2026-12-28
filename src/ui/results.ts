@@ -60,7 +60,8 @@ export function showResults(f: Finished, onClose: () => void): void {
 				"div",
 				{ style: "margin:36px 0 24px; text-align:center" },
 				h("div", { class: "muted" }, session.label),
-				bigNumber(session.score),
+				// One number to a screen reader, not digit by digit.
+				h("div", { role: "img", "aria-label": String(session.score) }, bigNumber(session.score)),
 				store.settings.skin === "soroban" ? h("div", { class: "abacus" }, soroban(session.score, 3)) : null,
 				h("div", { class: "muted small", style: "margin-top:6px" }, session.durationSec === null ? "correct" : "score"),
 				first ? line : null,

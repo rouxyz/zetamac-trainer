@@ -1,49 +1,82 @@
-/* Soroban: a Japanese abacus. Red lacquer, ebony and boxwood beads. */
+/* Soroban: a Japanese abacus. Red lacquer, an ebony frame and boxwood beads.
+   Red cannot mean "wrong" on a red page, so what is wrong is in red ink on bone. */
 
-@font-face { font-family: "Zen Antique"; font-weight: 400 800; font-display: swap; src: url("../fonts/zen-antique-400.woff2") format("woff2"); }
+@font-face {
+	font-family: "Zen Antique";
+	font-weight: 400 800;
+	font-display: swap;
+	src: url("../fonts/zen-antique-400.woff2") format("woff2");
+	unicode-range: U+0-2A, U+2C-D6, U+D8-F6, U+F8-2211, U+2213-FFFF; /* its + − × ÷ are hairlines, a whole em wide */
+}
 
 :root[data-skin="soroban"],
 [data-for="soroban"] {
 	--bg: #741322;
-	--bg-veil: rgb(96 14 27 / 90%);
+	--bg-veil: rgb(86 12 24 / 92%);
 	--bg-bar: #1d0d0c;
 	--fg: #fbeed8;
-	--fg2: #e3b6a4;
-	--fg3: #c08a7c;
-	--surface: #8a1c2d;
-	--surface2: #4d0b16;
+	--fg2: #e8cbaa;
+	--fg3: #d3a892;
+	--surface: #5b0d1a;
+	--surface2: #1d0d0c;
 	--line: #9c3a45;
 	--input-line: #e0a95c;
 	--accent: #f2c27c;
 	--good: #b9e3a4;
-	--bad: #ffb09a;
+	--bad: #ffaa98;
 	--warn: #ffd983;
 	--close-bg: #1d0d0c;
 	--close-fg: #fbeed8;
 	--btn-bg: #dba35a;
 	--btn-fg: #2a1108;
 	--font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
-	--display: "Zen Antique", "Hiragino Mincho ProN", Georgia, serif;
+	--display: "Zen Antique", Georgia, "Noto Serif", serif;
 	--display-w: 400;
-	--ground: radial-gradient(110% 460px at 50% 0, rgb(255 110 100 / 24%), transparent);
+	--ground: radial-gradient(110% 460px at 50% 0, rgb(255 110 100 / 20%), transparent);
 	--ground-size: 100% 100%;
-	--b-radius: 4px;
-	--b-clip: polygon(15px 0, calc(100% - 15px) 0, 100% 50%, calc(100% - 15px) 100%, 15px 100%, 0 50%); /* a bead from the side */
-	--b-press: translateY(2px);
+	/* A bead from the side: two cones with a blunt edge where they meet */
+	--b-radius: 8px;
+	--b-clip: polygon(14px 0, calc(100% - 14px) 0, 100% calc(50% - 3px), 100% calc(50% + 3px), calc(100% - 14px) 100%, 14px 100%, 0 calc(50% + 3px), 0 calc(50% - 3px));
+	--b-press: translateY(3px);
 	--b1-ink: #2a1108;
-	--b1-fill: linear-gradient(#f0c485, #e2ad66 46%, #c98c45 52%, #b37633);
+	--b1-fill: linear-gradient(#f2cd92, #e9ba78 50%, #d59b55 50%, #c18440);
 	--b1-border: 0;
 	--b1-shadow: none;
 	--b2-ink: #fbeed8;
-	--b2-fill: linear-gradient(#4a2722, #35191a 46%, #210e0d 52%, #180908);
+	--b2-fill: linear-gradient(#422520, #331a17 50%, #210e0c 50%, #160807);
 	--b2-border: 0;
 	--b2-shadow: none;
 	color-scheme: dark;
 }
 
 :root[data-skin="soroban"] .chart {
-	--series-1: #f2c27c;
-	--series-2: #8fd0c8;
+	--series-1: #f7d194;
+	--series-2: #58a49b;
+}
+
+/* Where you should be is a broad track and you are a fine line on it, so both show where they meet */
+[data-skin="soroban"] .chart path[stroke="var(--series-2)"] {
+	stroke-width: 6;
+	stroke-linecap: round;
+}
+
+[data-skin="soroban"] .key.expected {
+	border-top-width: 6px;
+	border-radius: 3px;
+}
+
+[data-skin="soroban"] .chart path[fill-opacity="0.2"] {
+	fill-opacity: 0.28;
+}
+
+[data-skin="soroban"] :is(.specks circle, .speck) {
+	fill-opacity: 0.8;
+}
+
+[data-skin="soroban"] .mark-label {
+	stroke: var(--bg);
+	stroke-width: 3px;
+	paint-order: stroke;
 }
 
 [data-skin="soroban"] h2 {
@@ -52,14 +85,41 @@
 
 [data-skin="soroban"] .card {
 	border: 0;
-	border-radius: 3px;
-	background: #5b0d1a;
+	border-radius: 4px;
 	box-shadow: inset 0 0 0 1px #8f2a38;
+}
+
+/* ---------- Beads to press ---------- */
+
+[data-skin="soroban"] .btn.big {
+	padding: 0 16px;
+	font-size: min(22px, 5.5vw); /* "Start the full game · 2 minutes" on one line */
+}
+
+[data-skin="soroban"] :is(.btn.small, .chip) {
+	min-height: 44px;
+}
+
+[data-skin="soroban"] .btn:active:not(:disabled)::before,
+[data-skin="soroban"] .chip:active::before {
+	filter: brightness(0.86);
+}
+
+/* On ebony, red still reads as red */
+[data-skin="soroban"] .btn.danger {
+	color: #ff8b73;
+}
+
+[data-skin="soroban"] .mini-start {
+	border-radius: 0;
+	background: var(--b1-fill);
+	clip-path: var(--b-clip);
 }
 
 [data-skin="soroban"] .chip {
 	padding: 0 20px;
-	border-color: transparent;
+	border: 0;
+	border-radius: var(--b-radius);
 }
 
 [data-skin="soroban"] .chip::before {
@@ -68,7 +128,7 @@
 	inset: 0;
 	z-index: -1;
 	background: var(--b2-fill);
-	clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 50%, calc(100% - 11px) 100%, 11px 100%, 0 50%);
+	clip-path: var(--b-clip);
 }
 
 [data-skin="soroban"] .chip[aria-pressed="true"] {
@@ -79,9 +139,85 @@
 	background: var(--b1-fill);
 }
 
-/* The bar is the beam, and the page you are on has its bead up against it */
+/* Several lines of text do not fit on a bead */
+[data-skin="soroban"] .option::before {
+	border-radius: 4px;
+	background: var(--surface2);
+}
+
+[data-skin="soroban"] .sheet {
+	border-top: 5px solid #1d0d0c;
+	border-radius: 8px 8px 0 0;
+}
+
+/* ---------- Things to fill in: let into ebony ---------- */
+
+[data-skin="soroban"] :is(input:not([type="checkbox"], [type="range"], [type="file"], .g-input), select) {
+	border: 1px solid var(--input-line);
+	border-radius: 4px;
+	background-color: #1d0d0c;
+}
+
+[data-skin="soroban"] input::placeholder {
+	color: var(--fg3);
+	opacity: 1;
+}
+
+[data-skin="soroban"] select {
+	-webkit-appearance: none;
+	appearance: none;
+	min-height: 44px;
+	padding: 0 30px 0 10px;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23f2c27c' stroke-width='2'/%3E%3C/svg%3E");
+	background-position: right 10px center;
+	background-repeat: no-repeat;
+	background-size: 12px 8px;
+}
+
+[data-skin="soroban"] .spread select {
+	margin-bottom: 8px;
+}
+
+[data-skin="soroban"] .switch {
+	-webkit-appearance: none;
+	appearance: none;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	border: 1px solid var(--input-line);
+	border-radius: 4px;
+	background: #1d0d0c;
+}
+
+[data-skin="soroban"] .switch:checked {
+	background: #e9b972 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5.5 12.5l4.5 4.5 8.5-10' fill='none' stroke='%232a1108' stroke-width='3'/%3E%3C/svg%3E") center / 100%;
+}
+
+/* ---------- Right and wrong ---------- */
+
+[data-skin="soroban"] :is(.err:not(:empty), .badge.inaccurate) {
+	background: #fff1df;
+	color: #9c0d20;
+	text-shadow: none;
+}
+
+[data-skin="soroban"] p.err:not(:empty) {
+	padding: 9px 12px;
+	border-radius: 4px;
+}
+
+[data-skin="soroban"] td.err:not(:empty) {
+	background: linear-gradient(#fff1df, #fff1df) 0 50% / 100% calc(100% - 8px) no-repeat;
+}
+
+/* ---------- The bar: the beam, with the bead of the page you are on up against it ---------- */
+
 [data-skin="soroban"] #tabs {
 	border-top: 5px solid #3a1c17;
+}
+
+[data-skin="soroban"] #tabs a {
+	padding-top: 5px;
 }
 
 [data-skin="soroban"] #tabs a[aria-current="page"] {
@@ -92,11 +228,13 @@
 	content: "";
 	position: absolute;
 	top: 0;
-	width: 34px;
-	height: 9px;
-	background: var(--b1-fill);
+	width: 32px;
+	height: 8px;
+	background: linear-gradient(#efc88a 50%, #c0803a 50%);
 	clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 8px 100%, 0 50%);
 }
+
+/* ---------- The score in beads ---------- */
 
 .abacus svg {
 	display: block;
@@ -104,17 +242,24 @@
 	height: auto;
 }
 
-.ab-frame { fill: #5e0c19; stroke: #1d0d0c; stroke-width: 11; }
-.ab-rod { stroke: #d9b98c; stroke-width: 3; }
+.ab-frame { fill: #1d0d0c; }
+.ab-floor { fill: #560b17; }
 .ab-beam { fill: #1d0d0c; }
+.ab-rod { stroke: #cda873; stroke-width: 2.5; }
 .ab-dot { fill: #fbeed8; }
-.ab-up { fill: #a9713a; }
-.ab-down { fill: #7a4a20; }
-.ab-bead.on .ab-up { fill: #f3c98c; }
-.ab-bead.on .ab-down { fill: #cf9148; }
+.ab-up { fill: #8a5a30; }
+.ab-down { fill: #64391b; }
+.ab-edge { fill: #a87542; }
+.ab-bead.on .ab-up { fill: #f3cc8f; }
+.ab-bead.on .ab-down { fill: #d2954f; }
+.ab-bead.on .ab-edge { fill: #ffe9c4; }
+.ab-light { fill: rgb(255 240 215 / 24%); }
+.ab-shade { fill: rgb(45 12 0 / 24%); }
+.ab-bead.on .ab-shade { fill: rgb(130 62 8 / 34%); }
 
 .abacus-notes {
 	display: flex;
+	align-items: baseline;
 	justify-content: space-between;
 	margin-top: 10px;
 	color: var(--fg2);
@@ -124,32 +269,86 @@
 .abacus-notes b {
 	color: var(--fg);
 	font-family: var(--display);
-	font-size: 26px;
+	font-size: 24px;
 	font-weight: 400;
 }
 
+.abacus-notes .abacus-last b {
+	font-size: 36px;
+	line-height: 1;
+}
+
+/* The results: the figure, and beside it the same in beads */
+[data-skin="soroban"] #overlay div[role="img"] {
+	display: inline-block;
+	vertical-align: middle;
+}
+
 [data-skin="soroban"] #overlay .hero {
+	margin: 0;
 	font-size: 76px;
 }
 
 [data-skin="soroban"] #overlay .abacus {
-	max-width: 210px;
-	margin: 12px auto 0;
+	display: inline-block;
+	width: 124px;
+	margin: 8px 0 8px 22px;
+	vertical-align: middle;
 }
 
-/* The play screen, if it matches */
+/* ---------- Its card in Settings: 47 in beads ---------- */
 
-[data-play-skin][data-skin="soroban"] .g-input { background: #1d0d0c; }
+[data-for="soroban"] {
+	background-image: var(--ground);
+}
+
+[data-for="soroban"] .skin-sample {
+	background: none;
+}
+
+[data-for="soroban"] .skin-number {
+	width: 45px;
+	height: 72px;
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 114 182'%3E%3Crect width='114' height='182' rx='5' fill='%231d0d0c'/%3E%3Cpath fill='%23560b17' d='M11 11h92v42h-92zM11 62h92V171h-92z'/%3E%3Cpath stroke='%23cda873' stroke-width='3' d='M34 11v42m0 9V171M80 11v42m0 9V171'/%3E%3Cpath fill='%238a5a30' d='M27 11h14l14 9h-42zM73 127h14l14 9h-42zM73 149h14l14 9h-42z'/%3E%3Cpath fill='%2364391b' d='M27 32h14l14-9h-42zM73 148h14l14-9h-42zM73 170h14l14-9h-42z'/%3E%3Cpath fill='%23a87542' d='M13 20h42v3h-42zM59 136h42v3h-42zM59 158h42v3h-42z'/%3E%3Cpath fill='%23f3cc8f' d='M27 63h14l14 9h-42zM27 85h14l14 9h-42zM27 107h14l14 9h-42zM27 129h14l14 9h-42zM73 31h14l14 9h-42zM73 63h14l14 9h-42zM73 85h14l14 9h-42z'/%3E%3Cpath fill='%23d2954f' d='M27 84h14l14-9h-42zM27 106h14l14-9h-42zM27 128h14l14-9h-42zM27 150h14l14-9h-42zM73 52h14l14-9h-42zM73 84h14l14-9h-42zM73 106h14l14-9h-42z'/%3E%3Cpath fill='%23ffe9c4' d='M13 72h42v3h-42zM13 94h42v3h-42zM13 116h42v3h-42zM13 138h42v3h-42zM59 40h42v3h-42zM59 72h42v3h-42zM59 94h42v3h-42z'/%3E%3C/svg%3E") center / contain no-repeat;
+	color: transparent;
+	font-size: 0;
+}
+
+/* ---------- The play screen, if it matches ---------- */
+
+[data-play-skin][data-skin="soroban"] .g-input {
+	background: #1d0d0c;
+}
+
+[data-play-skin][data-skin="soroban"] .g-input.wrong {
+	border-color: #fff1df;
+	background: #fff1df;
+	color: #9c0d20;
+	caret-color: #9c0d20;
+}
+
+/* The narrowest phones: a pair of number fields and their label in one row */
+@media (max-width: 350px) {
+	[data-skin="soroban"] .range-pair input[type="number"] {
+		width: 72px;
+	}
+}
 
 @media (min-width: 900px) {
 	[data-skin="soroban"] #tabs {
+		border-top: 0;
 		border-right: 5px solid #3a1c17;
+	}
+
+	[data-skin="soroban"] #tabs a {
+		padding-top: 0;
 	}
 
 	[data-skin="soroban"] #tabs a[aria-current="page"]::before {
 		top: auto;
 		right: -14px;
-		width: 26px;
+		left: auto;
+		width: 30px;
 		height: 16px;
 	}
 }

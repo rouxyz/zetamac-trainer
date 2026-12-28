@@ -252,6 +252,9 @@ export async function dropSessions(ids: readonly string[]): Promise<string[]> {
 	return dropped;
 }
 
+/** People's own pictures (src/ui/pictures.ts). They go when the device is cleared or someone else takes over. */
+const PICTURES = ["picture:home", "picture:play"];
+
 /** Unfinished games: `draft`, or one key for each that begins with `draft:`. */
 function dropDrafts(kv: IDBObjectStore): void {
 	const keys = kv.getAllKeys();
@@ -278,19 +281,22 @@ export async function clearIfSafe(safe: readonly string[], settingsAt: number): 
 		if (((at.result as number | undefined) ?? 0) > settingsAt) missing.push("settings");
 		if (missing.length) return;
 		for (const s of ["sessions", "questions"]) tx.objectStore(s).clear();
-		for (const k of ["account", "owner", "deletions", "restored", "picture:home", "picture:play"]) kv.delete(k);
+		for (const k of ["account", "owner", "deletions", "restored", ...PICTURES]) kv.delete(k);
 		dropDrafts(kv);
 	};
 	await done(tx);
 	return missing;
 }
 
-/** Delete all sessions and questions; keep settings. `drafts`: unfinished games too, for someone else's turn on this device. */
-export async function clearHistory(drafts = false): Promise<void> {
+/** Delete all sessions and questions; keep settings. `handOver`: someone else's turn on this device, so unfinished games and pictures too. */
+export async function clearHistory(handOver = false): Promise<void> {
 	const db = await openDb();
 	const tx = db.transaction(["sessions", "questions", "kv"], "readwrite");
 	noteDeletions(tx, "all");
-	if (drafts) dropDrafts(tx.objectStore("kv"));
+	if (handOver) {
+		dropDrafts(tx.objectStore("kv"));
+		for (const k of PICTURES) tx.objectStore("kv").delete(k);
+	}
 	tx.objectStore("sessions").clear();
 	tx.objectStore("questions").clear();
 	await done(tx);

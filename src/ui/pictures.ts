@@ -29,12 +29,12 @@ export async function loadPictures(): Promise<void> {
 	showPictures();
 }
 
-/** Throws if the file is not a picture this browser can open. */
-export async function setPicture(slot: Slot, file: Blob): Promise<void> {
+/** Returns whether it could be kept. Throws if the file is not a picture this browser can open. */
+export async function setPicture(slot: Slot, file: Blob): Promise<boolean> {
 	const p = await shrink(file);
 	use(slot, p); // shown even if it cannot be kept, as in a private tab
 	showPictures();
-	await kvSet(key(slot), p);
+	return kvSet(key(slot), p).then(() => true, () => false);
 }
 
 /** The same picture for the play screen as for Home. */

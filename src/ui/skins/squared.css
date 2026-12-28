@@ -1,40 +1,43 @@
-/* Squared paper: a maths exercise book. Blue pen, red marks, one digit per square. */
+/* Squared paper: a maths exercise book. The pupil writes in blue pen, one line to a row
+   of squares; the red pen marks. Everything is a whole number of 24px squares high and
+   the page a whole number wide (--cols), so that boxes and rules fall on the printed lines. */
 
 @font-face { font-family: "Klee One"; font-weight: 400 800; font-display: swap; src: url("../fonts/klee-one-600.woff2") format("woff2"); }
 
 :root[data-skin="squared"],
 [data-for="squared"] {
 	--bg: #fff;
-	--bg-veil: rgb(255 255 255 / 90%);
-	--bg-bar: rgb(255 255 255 / 94%);
+	--bg-veil: rgb(255 255 255 / 92%);
+	--bg-bar: #fff;
 	--fg: #1e2c78;
-	--fg2: #5a6390;
-	--fg3: #8790b5;
+	--fg2: #465089;
+	--fg3: #666f9f;
 	--surface: #f1f6fd;
 	--surface2: #dfeafa;
-	--line: #b9cdea;
+	--line: #a9c4e6;
 	--input-line: #1e2c78;
 	--accent: #1e2c78;
-	--good: #1c7a3c;
-	--bad: #cc1f2f;
-	--warn: #9a5a00;
+	--good: #1a7038;
+	--bad: #bf1a29;
+	--warn: #8f5200;
 	--close-bg: #dfeafa;
 	--close-fg: #1e2c78;
 	--btn-bg: #1e2c78;
 	--btn-fg: #fff;
-	--red-pen: #cc1f2f;
+	--red-pen: #bf1a29;
+	--grid: #d2e3f6;
 	--sq: 24px;
 	--font: "Klee One", "Bradley Hand", -apple-system, sans-serif;
 	--display: var(--font);
 	--display-w: 600;
-	--ground: linear-gradient(#cfe1f6 1px, transparent 1px), linear-gradient(90deg, #cfe1f6 1px, transparent 1px);
+	--ground: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
 	--ground-size: 24px 24px;
-	--b-radius: 13px 6px 15px 5px / 6px 14px 5px 12px; /* drawn by hand */
+	--b-radius: 4px 2px 5px 2px / 2px 5px 2px 4px; /* drawn by hand */
 	--b-clip: none;
-	--b-press: scale(0.985);
+	--b-press: none;
 	--b1-ink: #fff;
-	--b1-fill: repeating-linear-gradient(-52deg, #1e2c78 0 3px, #2b3b92 3px 4px);
-	--b1-border: 2px solid #1e2c78;
+	--b1-fill: #1e2c78;
+	--b1-border: 0;
 	--b1-shadow: none;
 	--b2-ink: #1e2c78;
 	--b2-fill: #fff;
@@ -43,148 +46,896 @@
 	color-scheme: light;
 }
 
-:root[data-skin="squared"] .chart {
-	--series-1: #2f55c8;
-	--series-2: #cc1f2f;
-}
-
 :root[data-skin="squared"] {
-	--left: max(16px, calc(50vw - 304px));
-	--ground-x: var(--left); /* the squares start where the text does */
+	/* Squares coloured in, with the printed lines still showing */
+	--inked: linear-gradient(rgb(255 255 255 / 15%) 1px, transparent 1px) 0 0 / 24px 24px, linear-gradient(90deg, rgb(255 255 255 / 15%) 1px, transparent 1px) 0 0 / 24px 24px, #1e2c78;
+	--ring: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40' preserveAspectRatio='none'%3E%3Cpath d='M66 3.500C34-.5 3 7 2.200 20.500 1.500 33 28 38.500 54 37.800 82 37 98.500 30 97.800 18.500 97 7 70 .8 41 4.800' fill='none' stroke='%23bf1a29' stroke-width='2.400' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+	--tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 18C8 20 10.500 23 12.500 27.500 15 17.500 21 9.500 29 4' fill='none' stroke='%23bf1a29' stroke-width='3.600' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	--box: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M7 7H29V29H7Z' fill='%23fff' stroke='%231e2c78' stroke-width='2'/%3E%3C/svg%3E");
+	--box-ticked: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath d='M7 7H29V29H7Z' fill='%23fff' stroke='%231e2c78' stroke-width='2'/%3E%3Cpath d='M11.500 17.500C14 19 16.500 22 18 25.500 20.500 16 26 8 33.500 3' fill='none' stroke='%23bf1a29' stroke-width='3.400' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
-[data-skin="squared"] #app {
-	padding-top: calc(env(safe-area-inset-top) + 24px);
+/* ---------- As many whole squares as fit ---------- */
+
+:root[data-skin="squared"] { --cols: 11; --ground-x: calc(50% + 12px - var(--cols) * 12px); }
+@media (min-width: 312px) { :root[data-skin="squared"] { --cols: 12; } }
+@media (min-width: 336px) { :root[data-skin="squared"] { --cols: 13; } }
+@media (min-width: 360px) { :root[data-skin="squared"] { --cols: 14; } }
+@media (min-width: 384px) { :root[data-skin="squared"] { --cols: 15; } }
+@media (min-width: 408px) { :root[data-skin="squared"] { --cols: 16; } }
+@media (min-width: 432px) { :root[data-skin="squared"] { --cols: 17; } }
+@media (min-width: 480px) { :root[data-skin="squared"] { --cols: 19; } }
+@media (min-width: 552px) { :root[data-skin="squared"] { --cols: 22; } }
+@media (min-width: 660px) { :root[data-skin="squared"] { --cols: 26; } }
+
+:root[data-skin="squared"] body {
+	background-position: var(--ground-x) env(safe-area-inset-top);
 }
 
-[data-skin="squared"] .home > h1 {
-	margin: 0 0 24px;
+/* Not on the body, which would change the plain play screen too */
+[data-skin="squared"] :is(#app, #overlay, #tabs, #toast, .sheet) {
+	line-height: 24px;
 }
 
-/* Underlined with a ruler, as every exercise book asks */
-[data-skin="squared"] :is(h1, h2) {
-	width: fit-content;
-	padding-bottom: 2px;
-	border-bottom: 2px solid var(--fg);
+[data-skin="squared"] :is(#app, #overlay, #tabs, #toast, .sheet),
+[data-play-skin][data-skin="squared"] .game {
+	-webkit-text-stroke-width: 0.3px; /* the pen is thin at small sizes */
 }
 
-[data-skin="squared"] .home > h1 {
-	border: 0;
+/* On a picture, a darker pen and plain corners */
+:root[data-skin="squared"][data-picture] {
+	--fg2: #323d7a;
 }
 
-[data-skin="squared"] .card {
-	border: 0;
-	border-left: 3px solid var(--red-pen);
+:root[data-skin="squared"][data-picture] :is(.card, .chart, .scroll-x, .insights) {
 	border-radius: 0;
 	background: var(--bg-veil);
 }
 
-[data-skin="squared"] :is(.chart, .scroll-x, .insights, .list, .tiles, .field, a.item, button.item) {
-	background: var(--bg-veil);
+:root[data-skin="squared"] #app {
+	width: calc(var(--cols) * var(--sq));
+	max-width: none;
+	padding: calc(env(safe-area-inset-top) + 24px) 0 48px;
+}
+
+/* ---------- Writing ---------- */
+
+/* Underlined with a ruler, as every exercise book asks */
+[data-skin="squared"] :is(h1, h2) {
+	width: fit-content;
+	color: var(--fg);
+	box-shadow: 0 2px 0 var(--fg);
+}
+
+[data-skin="squared"] h1 {
+	margin: 0 0 24px;
+	padding-top: 12px;
+	line-height: 36px;
+}
+
+[data-skin="squared"] h2 {
+	margin: 48px 0 24px;
+	line-height: 24px;
+}
+
+[data-skin="squared"] h3 {
+	margin: 0;
+	line-height: 24px;
+}
+
+[data-skin="squared"] .home > h1 {
+	margin: 0 0 24px;
+	padding: 0;
+	box-shadow: none;
+}
+
+[data-skin="squared"] p {
+	margin: 0 0 24px;
+	line-height: 24px;
+}
+
+[data-skin="squared"] :is(.small, .chart-caption, .legend, .tile .k, details > summary) {
+	font-size: 15px;
+}
+
+/* The views set some gaps of their own, not in whole squares */
+[data-skin="squared"] :is(p, h3, div, .link, details)[style*="margin"] {
+	margin-top: 0 !important;
+}
+
+[data-skin="squared"] .btn[style*="margin"] {
+	margin-top: 24px !important;
+}
+
+[data-skin="squared"] p[style*=" 2px"] {
+	margin-bottom: 0 !important;
+}
+
+[data-skin="squared"] :is(.row, .field, .list, .skins, .pictures, .insights, table, details) + :is(p, h3, .field, .link, details),
+[data-skin="squared"] h3 + .chart {
+	margin-top: 24px !important;
+}
+
+[data-skin="squared"] .field + .field {
+	margin-top: 0 !important;
+}
+
+/* Smaller words in a line do not make it higher */
+[data-skin="squared"] :is(a, span).small {
+	line-height: 1;
+}
+
+[data-skin="squared"] :is(.spread, .item, .row, .option) > .small {
+	line-height: 24px;
+}
+
+[data-skin="squared"] td .row {
+	gap: 0 8px !important;
+}
+
+[data-skin="squared"] .link {
+	text-decoration: underline;
+	text-decoration-thickness: 1.5px;
+	text-underline-offset: 3px;
+}
+
+[data-skin="squared"] button.link {
+	vertical-align: top;
+}
+
+[data-skin="squared"] details > summary {
+	padding: 12px 0;
+	line-height: 24px;
+	text-decoration: underline;
+	text-decoration-thickness: 1.5px;
+	text-underline-offset: 3px;
+}
+
+[data-skin="squared"] .spread {
+	align-items: flex-start;
+}
+
+[data-skin="squared"] .spread > a.link {
+	margin-top: 48px;
+	line-height: 26px;
+}
+
+/* Level with the heading they stand next to */
+[data-skin="squared"] .spread > select {
+	align-self: flex-end;
+	margin-bottom: 12px;
+}
+
+[data-skin="squared"] .spread > .row {
+	align-self: flex-end;
+	margin-bottom: 24px;
+}
+
+[data-skin="squared"] .beta {
+	padding: 0 6px;
+	border: 1.5px solid var(--line);
+	border-radius: 3px;
+	line-height: 20px;
+}
+
+/* ---------- Rows: ruled on the printed lines ---------- */
+
+[data-skin="squared"] :is(.list, .tiles) {
+	margin: 0 0 24px;
+	border: 0;
+	box-shadow: inset 0 1px 0 var(--line);
+}
+
+[data-skin="squared"] :is(.list > *, .tile, .field, .insights li, .leak, a.item, button.item) {
+	padding: 12px 0;
+	border: 0;
+	box-shadow: 0 1px 0 var(--line);
+	line-height: 24px;
+}
+
+[data-skin="squared"] .spread[style*="border"] {
+	border: 0 !important;
+	box-shadow: 0 1px 0 var(--line);
+}
+
+[data-skin="squared"] .spread > .item {
+	box-shadow: none;
+}
+
+[data-skin="squared"] .tile {
+	padding-right: 8px;
+}
+
+[data-skin="squared"] .tile .v {
+	font-size: 24px;
+}
+
+[data-skin="squared"] .tile .k {
+	margin: 0;
+}
+
+[data-skin="squared"] .insights li {
+	padding-left: 24px;
+	font-size: 16px;
+}
+
+[data-skin="squared"] .insights li::before {
+	top: 12px;
+}
+
+/* Good news gets the teacher's tick */
+[data-skin="squared"] .insights li.up::before,
+[data-skin="squared"] td.muted:first-child ~ td:nth-child(3):not(.err)::after {
+	content: "";
+	width: 18px;
+	height: 24px;
+	background: var(--tick) center / 18px no-repeat;
+}
+
+[data-skin="squared"] th,
+[data-skin="squared"] td {
+	padding: 0 4px;
+	border: 0;
+	box-shadow: 0 1px 0 var(--line);
+	line-height: 24px;
+}
+
+[data-skin="squared"] table {
+	font-size: 15px;
+}
+
+[data-skin="squared"] th {
+	color: var(--fg2);
+	font-size: 15px;
+	box-shadow: 0 2px 0 var(--fg);
+}
+
+/* Questions, marked */
+[data-skin="squared"] td.muted:first-child ~ td:nth-child(3):not(.err)::after {
+	display: inline-block;
+	margin-left: 6px;
+	vertical-align: top;
+}
+
+[data-skin="squared"] td.muted:first-child ~ td.err:nth-child(4) {
+	text-decoration: line-through;
+}
+
+[data-skin="squared"] .badge {
+	padding: 0;
+	background: none;
+	font-size: 15px;
+}
+
+[data-skin="squared"] .steps {
+	margin: 0;
+}
+
+[data-skin="squared"] .steps li {
+	gap: 0;
+	padding: 0 0 24px;
+	line-height: 24px;
+}
+
+[data-skin="squared"] .key-icon {
+	margin-block: -8px;
+	vertical-align: -6px;
+}
+
+[data-skin="squared"] .steps li::before {
+	content: counter(step) ")";
+	width: 24px;
+	background: none;
+	color: var(--fg);
+	font-size: 16px;
+	text-align: left;
+}
+
+/* ---------- Boxes ---------- */
+
+[data-skin="squared"] .card,
+:root[data-skin="squared"] .chart {
+	margin: 0 0 24px;
+	border: 0;
+	border-radius: 0;
+	background: var(--bg);
+	box-shadow: inset 1px 1px 0 var(--line), 1px 1px 0 var(--line);
+}
+
+[data-skin="squared"] .card {
+	padding: 24px;
+}
+
+[data-skin="squared"] .card .row {
+	margin-top: 24px;
+}
+
+:root[data-skin="squared"] .chart {
+	--series-1: #2f55c8;
+	--series-2: #bf1a29;
+	--wide: var(--cols);
+	padding: 12px 0;
+}
+
+[data-skin="squared"] :is(.legend, .chart-caption, .chart > details, .chart > .leak) {
+	margin: 0;
+	padding-inline: 12px;
+}
+
+[data-skin="squared"] .legend {
+	gap: 0 16px;
+}
+
+/* Whole squares high. Where round() is missing, only the lines below a chart are off. */
+@supports (height: round(up, 1px, 24px)) {
+	[data-skin="squared"] .chart > svg { height: round(up, calc(var(--h) * var(--wide) * 24px / 340), 24px); }
+	[data-skin="squared"] .chart > svg[viewBox$=" 88"] { --h: 88; }
+	[data-skin="squared"] .chart > svg[viewBox$=" 112"] { --h: 112; }
+	[data-skin="squared"] .chart > svg[viewBox$=" 134"] { --h: 134; }
+	[data-skin="squared"] .chart > svg[viewBox$=" 150"] { --h: 150; }
+	[data-skin="squared"] .chart > svg[viewBox$=" 170"] { --h: 170; }
+	[data-skin="squared"] .chart > svg[viewBox$=" 190"] { --h: 190; }
+	[data-skin="squared"] .chart > svg[viewBox$=" 220"] { --h: 220; }
+}
+
+/* Where you should be: red dots, wider than your own line, so that both show where they meet */
+[data-skin="squared"] .chart path[stroke="var(--series-2)"] {
+	stroke-width: 6px;
+	stroke-dasharray: 0.1 10;
+	stroke-linecap: round;
+}
+
+[data-skin="squared"] .key.expected {
+	border-top: 6px dotted var(--series-2);
+	width: 18px;
+}
+
+[data-skin="squared"] .chart path.you {
+	stroke-width: 2.6px;
+}
+
+[data-skin="squared"] .chart path[fill-opacity="0.2"] {
+	stroke: var(--series-1);
+	stroke-opacity: 0.45;
+}
+
+[data-skin="squared"] .chart circle[fill-opacity] {
+	fill-opacity: 0.8;
+}
+
+[data-skin="squared"] .chart .axis text {
+	font-size: 11.5px;
+	letter-spacing: -0.2px;
+}
+
+[data-skin="squared"] .chart .mark-label {
+	font-size: 13px;
+	paint-order: stroke;
+	stroke: var(--bg);
+	stroke-width: 4px;
+	stroke-linejoin: round;
+}
+
+/* ---------- Buttons ---------- */
+
+[data-skin="squared"] .btn,
+[data-skin="squared"] .btn.small {
+	min-height: 48px;
+	font-size: 17px;
+}
+
+[data-skin="squared"] .btn.big {
+	min-height: 72px;
+	padding: 0 12px;
+	font-size: min(21px, 5.4vw);
+}
+
+[data-skin="squared"] .btn.big.primary {
+	font-size: 25px;
+}
+
+[data-skin="squared"] .btn.big.primary::before {
+	background: var(--inked);
+}
+
+[data-skin="squared"] .btn:not(.primary)::before {
+	inset: 0 -1px -1px 0; /* over the printed lines on every side */
+}
+
+[data-skin="squared"] .btn.danger::before {
+	border-color: var(--red-pen);
+}
+
+/* Pressed: gone over again, or shaded in */
+[data-skin="squared"] .btn.primary:active:not(:disabled)::before {
+	background: #111b52;
+}
+
+[data-skin="squared"] .btn:not(.primary):active:not(:disabled)::before {
+	background: repeating-linear-gradient(-45deg, #dfe6fa 0 2px, #fff 2px 6px);
+}
+
+[data-skin="squared"] .btn:disabled {
+	opacity: 1;
+	color: var(--fg2);
+}
+
+[data-skin="squared"] .btn:disabled::before {
+	border: 2px dashed var(--fg3);
+	background: var(--bg);
+}
+
+[data-skin="squared"] .lead {
+	font-size: 34px;
+	line-height: 48px;
+	letter-spacing: 0;
+}
+
+[data-skin="squared"] .stack-buttons p + .btn {
+	margin-top: 0;
+}
+
+[data-skin="squared"] .stack-buttons .btn + .btn {
+	margin-top: 24px;
 }
 
 /* The chosen answer is ringed in red */
 [data-skin="squared"] .chip,
 [data-skin="squared"] .chip[aria-pressed="true"] {
+	min-height: 48px;
 	border-color: transparent;
 	background: none;
 	color: var(--fg);
 }
 
+[data-skin="squared"] .chip {
+	margin: -12px 0;
+}
+
+[data-skin="squared"] .row {
+	gap: 24px 12px;
+}
+
 [data-skin="squared"] .chip[aria-pressed="true"]::before {
 	content: "";
 	position: absolute;
-	inset: 1px -1px 0;
+	inset: 2px -2px;
 	z-index: -1;
-	border: 2.5px solid var(--red-pen);
-	border-right-width: 2px;
-	border-radius: 52% 48% 55% 45% / 58% 46% 54% 42%;
-	background: var(--bg-veil);
-	transform: rotate(-2deg);
+	background: var(--ring) center / 100% 100% no-repeat;
+}
+
+[data-skin="squared"] #app input[type="checkbox"] {
+	-webkit-appearance: none;
+	appearance: none;
+	flex: none;
+	width: 36px;
+	height: 36px;
+	margin: -6px;
+	background: var(--box) center / 36px;
+}
+
+[data-skin="squared"] #app input[type="checkbox"]:checked {
+	background-image: var(--box-ticked);
+}
+
+[data-skin="squared"] :is(.field input[type="number"], .stack input, select) {
+	-webkit-appearance: none;
+	appearance: none;
+	height: 48px;
+	margin: 0;
+	padding: 0 12px;
+	border: 2px solid var(--fg);
+	border-radius: var(--b-radius);
+	background: var(--bg);
+	font-size: 17px;
+}
+
+[data-skin="squared"] #app ::placeholder {
+	color: var(--fg2);
+}
+
+[data-skin="squared"] select {
+	padding-right: 36px;
+	background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 5.500L8 11 13.500 5' fill='none' stroke='%231e2c78' stroke-width='2.200' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 10px center / 16px no-repeat;
+}
+
+/* ---------- The bar with the pages ---------- */
+
+[data-skin="squared"] #tabs a {
+	font-size: 12px;
 }
 
 [data-skin="squared"] #tabs a[aria-current="page"]::after {
 	content: "";
 	position: absolute;
-	inset: 4px 12% 3px;
-	border: 2px solid var(--red-pen);
-	border-radius: 50% 48% 52% 50% / 55% 48% 52% 45%;
-	transform: rotate(-2deg);
+	inset: 1px calc(50% - 25px) 18px;
+	background: var(--ring) center / 100% 100% no-repeat;
 }
 
+/* ---------- Home: the sum ---------- */
+
 .sum {
+	--cell: 72px;
 	margin-bottom: 24px;
 	font-family: var(--display);
 	font-weight: 600;
+	-webkit-text-stroke-width: 0;
+}
+
+.sum-wide {
+	--cell: 48px;
+}
+
+@media (min-width: 432px) {
+	.sum-wide {
+		--cell: 72px;
+	}
 }
 
 .sum-row {
+	position: relative;
 	display: flex;
 	align-items: center;
-	height: calc(2 * var(--sq));
-	padding-left: calc(3 * var(--sq));
+	height: var(--cell);
 }
 
+/* One digit to a square, ruled over the smaller ones */
 .sum-row > .digit,
-.sum-sign {
+.sum-sign,
+[data-skin="squared"] #overlay .digit {
 	flex: none;
-	width: calc(2 * var(--sq));
-	font-size: 46px;
-	line-height: 1;
+	width: var(--cell);
+	height: var(--cell);
+	background: var(--bg);
+	box-shadow: inset 1px 1px 0 var(--line);
+	font-size: calc(var(--cell) * 0.86);
+	line-height: calc(var(--cell) * 0.9);
 	text-align: center;
 	white-space: pre;
 }
 
-.sum-sign {
-	margin-left: calc(-2 * var(--sq));
-}
-
 .sum-note {
-	margin-left: var(--sq);
-	padding: 0 4px;
-	background: var(--bg);
+	padding-left: var(--sq);
 	color: var(--fg2);
-	font-size: 16px;
+	font-size: 17px;
+	line-height: 24px;
+	-webkit-text-stroke-width: 0.3px;
 }
 
-/* Ruled above and below the answer, across the sum's own squares */
-.sum-line {
-	position: relative;
+@media (max-width: 335px) {
+	.sum-note {
+		padding-left: 8px;
+		font-size: 15px;
+	}
 }
 
-.sum-line::after {
+.sum-answer::before,
+.sum-answer::after {
 	content: "";
 	position: absolute;
-	bottom: -1px;
-	left: var(--sq);
-	width: calc(6 * var(--sq));
-	border-bottom: 2.5px solid var(--fg);
+	z-index: 1;
+	top: -1px;
+	left: 0;
+	width: calc(var(--cell) * var(--n));
+	border-top: 3px solid var(--fg);
+}
+
+.sum-answer::after {
+	top: auto;
+	bottom: -2px;
 }
 
 .sum-answer > .digit {
 	color: var(--red-pen);
 }
 
-[data-skin="squared"] #overlay .digit {
-	width: 72px;
-	height: 72px;
-	margin: 0 -0.5px;
-	border: 1px solid #a9c6ea;
-	font-size: 62px;
-	line-height: 70px;
-	letter-spacing: 0;
+/* In the square left of the answer, which is always empty */
+.sum-tick {
+	position: absolute;
+	left: calc(var(--cell) * 0.14);
+	width: calc(var(--cell) * 0.72);
+	height: calc(var(--cell) * 0.72);
+	fill: none;
+	stroke: var(--red-pen);
+	stroke-width: 3;
+	stroke-linecap: round;
+	stroke-linejoin: round;
 }
 
-/* The play screen, if it matches */
+/* No score yet: boxes to fill in */
+.sum-box::before {
+	content: "";
+	display: block;
+	width: calc(var(--cell) - 23px);
+	height: calc(var(--cell) - 23px);
+	margin: 12px;
+	border: 2px solid var(--fg);
+	border-radius: var(--b-radius);
+}
 
-[data-play-skin][data-skin="squared"] .g-input { border-width: 2px; border-radius: var(--b-radius); }
+/* ---------- Results: marked work ---------- */
+
+[data-skin="squared"] #overlay {
+	--ground-x: calc(50% + 12px - var(--cols) * 12px);
+	background-image: none;
+}
+
+/* The squares are on what scrolls, not on what it scrolls in */
+[data-skin="squared"] #overlay .inner {
+	max-width: none;
+	min-height: 100%;
+	padding: calc(env(safe-area-inset-top) + 24px) calc(50% - var(--cols) * 12px) calc(env(safe-area-inset-bottom) + 48px);
+	background-image: var(--ground);
+	background-position: var(--ground-x) env(safe-area-inset-top);
+	background-size: var(--ground-size);
+}
+
+[data-skin="squared"] #overlay .brand {
+	line-height: 24px;
+}
+
+[data-skin="squared"] #overlay .inner > div:nth-child(2) {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	margin: 24px 0 !important;
+	text-align: left !important;
+}
+
+[data-skin="squared"] #overlay .inner > div:nth-child(2) > .muted:first-child {
+	flex: 0 0 100%;
+	margin-bottom: 24px;
+}
+
+[data-skin="squared"] #overlay .score-line {
+	flex: 0 0 100%;
+	min-height: 24px;
+	margin: 24px 0 0;
+}
+
+[data-skin="squared"] #overlay .hero {
+	--cell: 72px;
+	position: relative;
+	display: flex;
+	margin: 0 24px 0 0;
+	color: var(--red-pen);
+	letter-spacing: 0;
+	-webkit-text-stroke-width: 0;
+}
+
+[data-skin="squared"] #overlay .hero::after {
+	content: "";
+	position: absolute;
+	inset: -12px -14px -11px;
+	background: var(--ring) center / 100% 100% no-repeat;
+}
+
+[data-skin="squared"] #overlay .stack-buttons {
+	margin: 24px 0 !important;
+}
+
+/* ---------- Small things ---------- */
+
+/* Shaded squares */
+[data-skin="squared"] .meter {
+	height: 24px;
+	margin: 12px 0;
+	border-radius: 0;
+	background: var(--bg);
+	box-shadow: inset 0 0 0 2px var(--fg);
+}
+
+[data-skin="squared"] .meter > div {
+	border-radius: 0;
+	background: var(--inked);
+}
+
+[data-skin="squared"] .leak {
+	padding-bottom: 0;
+}
+
+[data-skin="squared"] .leak .bar {
+	height: 12px;
+	margin: 6px 0;
+	border-radius: 0;
+}
+
+/* The register */
+[data-skin="squared"] .days {
+	gap: 0;
+}
+
+[data-skin="squared"] .days i {
+	width: 24px;
+	height: 24px;
+	margin-right: -1px;
+	border: 1.5px solid var(--fg);
+	border-radius: 0;
+}
+
+[data-skin="squared"] .days i.on {
+	background: var(--tick) center / 18px no-repeat;
+}
+
+[data-skin="squared"] .sheet {
+	padding: 24px 24px calc(env(safe-area-inset-bottom) + 24px);
+	border-radius: 4px 4px 0 0;
+	background-color: var(--bg);
+	background-image: var(--ground);
+	background-size: var(--ground-size);
+}
+
+[data-skin="squared"] .sheet::backdrop {
+	background: rgb(22 32 88 / 55%);
+}
+
+[data-skin="squared"] .sheet .btn:not(.primary) {
+	background: none;
+}
+
+[data-skin="squared"] .btn.option {
+	margin: 0 0 12px;
+	line-height: 24px;
+}
+
+[data-skin="squared"] .option span {
+	margin: 0;
+}
+
+[data-skin="squared"] .option::before {
+	border-radius: var(--b-radius);
+}
+
+[data-skin="squared"] .stack {
+	margin: 0 0 24px;
+	font-size: 15px;
+}
+
+[data-skin="squared"] #toast {
+	background: var(--fg);
+	color: var(--bg);
+	border-radius: var(--b-radius);
+	box-shadow: 0 0 0 3px var(--bg);
+}
+
+/* ---------- Settings ---------- */
+
+[data-skin="squared"] .skins {
+	gap: 24px 12px;
+}
+
+[data-skin="squared"] .skin-card {
+	min-height: 168px;
+	padding-bottom: 10px;
+}
+
+[data-skin="squared"] .skin-card:not([data-for="squared"]) {
+	-webkit-text-stroke-width: 0;
+}
+
+[data-skin="squared"] .pictures {
+	gap: 24px;
+}
+
+[data-skin="squared"] .picture-box {
+	gap: 12px;
+}
+
+[data-skin="squared"] .mini {
+	aspect-ratio: auto;
+	height: 168px;
+	border-radius: 0;
+}
+
+/* Its own card there: a square to a digit */
+[data-for="squared"] .skin-sample {
+	--ground-size: 30px 30px;
+	background-position: 14px 27px;
+}
+
+[data-for="squared"] .skin-number .digit {
+	width: 30px;
+	font-size: 34px;
+	text-align: center;
+}
+
+[data-for="squared"].skin-card .btn {
+	padding: 0 12px;
+}
+
+@media (max-width: 335px) {
+	[data-for="squared"] .skin-sample {
+		--ground-size: 24px 24px;
+		background-position: 14px 6px;
+	}
+
+	[data-for="squared"] .skin-number .digit {
+		width: 24px;
+		font-size: 28px;
+	}
+
+	[data-for="squared"].skin-card .btn {
+		padding: 0 8px;
+		font-size: 15px;
+	}
+}
+
+/* ---------- Wide screens: the pages go in the margin, left of the red line ---------- */
 
 @media (min-width: 900px) {
 	:root[data-skin="squared"] {
-		--left: calc(208px + max(32px, (100vw - 208px - 1040px) / 2 + 32px));
+		--cols: 26;
+		--ground-x: calc(50% + 116px - var(--cols) * 12px); /* 116: half a square, and half of the 208px for the pages */
+	}
+
+	[data-skin="squared"] #tabs {
+		border-right: 2px solid #ec8d96;
+	}
+
+	[data-skin="squared"] #tabs a {
+		font-size: 17px;
 	}
 
 	[data-skin="squared"] #tabs a[aria-current="page"]::after {
-		inset-inline: 0;
+		inset: 2px 0;
+	}
+
+	[data-skin="squared"] .home {
+		display: block;
+	}
+
+	[data-skin="squared"] .home-more {
+		margin-top: 48px;
+	}
+
+	[data-skin="squared"] .home-more > :first-child > a.link {
+		margin-top: 0;
+	}
+}
+
+@media (min-width: 1092px) {
+	:root[data-skin="squared"] {
+		--cols: 34;
+	}
+
+	[data-skin="squared"] #overlay {
+		--cols: 26;
+	}
+
+	[data-skin="squared"] .home {
+		display: grid;
+		grid-template-columns: 384px minmax(0, 1fr);
+		column-gap: 48px;
+	}
+
+	[data-skin="squared"] .home-more {
+		margin-top: 0;
+	}
+
+	:root[data-skin="squared"] .chart {
+		--wide: 26;
+	}
+
+	:root[data-skin="squared"] .home .chart {
+		--wide: 16;
+	}
+
+	[data-skin="squared"] #app > :not(.home) {
+		max-width: 624px;
+	}
+}
+
+@media (min-width: 1240px) {
+	:root[data-skin="squared"] {
+		--cols: 40;
+	}
+
+	[data-skin="squared"] .home {
+		grid-template-columns: 408px minmax(0, 1fr);
+		column-gap: 72px;
+	}
+
+	:root[data-skin="squared"] .home .chart {
+		--wide: 20;
 	}
 }

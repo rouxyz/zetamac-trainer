@@ -6,7 +6,7 @@
 
 To test two copies of the repository at once, give each its own ports: `APP_PORT=4183 ACCOUNTS_PORT=8809 npm run check`. A run with its own ports never reuses a server that is already running.
 
-**Unit tests: `tests/`, Vitest, 231 tests.**
+**Unit tests: `tests/`, Vitest, 243 tests.**
 
 | File | Covers |
 |---|---|
@@ -39,6 +39,9 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | `parts.test.ts` | **A second window during a game,** with an account: the part it recovers makes way for the whole game on every device, whenever a sync happens, and leaves nothing behind. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves, also after the browser has closed the database; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected, and so are plans or game settings the app could not open; skill tags are recomputed. |
+| `looks.test.ts` | **How the app looks stays on the device:** changing it sends nothing and does not make these settings the newest, another device's do not replace it, and an unknown theme becomes Classic. |
+| | **Own pictures** are never in a backup file, a file cannot bring one, and clearing the device or resetting the app deletes them. |
+| | **Showing a score.** The soroban's beads, read back from the drawing, give every number from 0 to 999; every theme tells screen readers the same sentence, also before the first game. |
 
 **End-to-end tests: `e2e/`, Playwright, in Chromium and in WebKit (Safari's engine), both with iPhone 15 Pro emulation.** Every test runs in both; `npx playwright test --project=webkit` runs one of them. Both need installing once: `npx playwright install chromium webkit`. They cover:
 - a quick-start game: the input is focused, answers auto-advance, it saves, appears in History and survives a reload;
@@ -66,6 +69,11 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - **keyboard:** every way into a game focuses the answer box inside the tap itself; the game fits above the keyboard, also with the phone on its side; the ± key works by touch;
 - **older or restricted Safari:** the functions Safari 15.0 lacks are taken away, and all storage is blocked;
 - **export** through the share sheet.
+
+`e2e/looks.spec.ts` covers the themes and people's own pictures:
+- **themes:** one tap applies one, and after a reload it is there before the app's script runs, so Classic never flashes; every page works in every theme and fits the phone; the progress chart goes week by week after months of games, as in Classic; all fonts load with the server gone;
+- **play screen:** it stays Classic, dark or light, until "Match the theme" is chosen, and matching moves and resizes nothing, upright or on its side;
+- **pictures:** one for Home and one for the play screen, each following its own slider while it moves, and kept; on Home only unless every page is chosen; "Use the Home picture"; removing one; a file that is no picture; a large photo made smaller; a game played over a picture; "Reset app"; and a browser that stores nothing.
 
 **Not covered by automation:** iOS itself. The WebKit here is Safari's engine built for Linux (or your computer), so there is no system keyboard, Home Screen install, iOS storage policy or suspension. Use the checklist below.
 
@@ -101,7 +109,10 @@ Most important first. Do 1 to 9 in the Home Screen app, and 1 to 4 in a Safari t
 - [ ] **15. Adding it to the Home Screen.** In a fresh Safari tab, play a game and tap Done: the guide comes up, and its button names match what Safari shows. Follow it: the icon and name are right, and the app opens full-screen with a black status bar.
 - [ ] **16. Account.** The phone offers to save the new password, and fills it in at log-in. A game played on the phone appears on another device and the other way round, also one played in Airplane mode, after reconnecting.
 - [ ] **17. An older iPhone,** if you can borrow one on iOS 15 or 16: the app opens, and a game can be played and saved.
-- [ ] **18. Themes.** Light and Dark are both readable. Hold a finger on a chart: it shows the value while you hold.
+- [ ] **18. Themes.** Light and Dark are both readable, and so is each of the other themes, in bright daylight too. Hold a finger on a chart: it shows the value while you hold.
+- [ ] **19. Bars around the app.** Choose a theme, then close and reopen the app. In Safari the bars take the colour of the theme, and turn black or white during a game that stays Classic. In the Home Screen app the status bar is black in every theme: the clock is readable, and there is no white flash at the start.
+- [ ] **20. A photo from the library.** Settings → Appearance → Choose a picture → Photo Library. Take one straight from the camera, which is a HEIC file, one held upright and one on its side: each appears within a few seconds and the right way up. Do the same with a HEIC file from Files. If it cannot be used, a message says so. Close and reopen the app: the pictures are still there.
+- [ ] **21. A game over a picture.** Set one for the play screen at 100%. The time, problem and answer are still readable. The picture does not jump or change size when the keyboard opens and closes, there is no gap between the two, and typing does not lag.
 
 **First visit from another app** (send yourself the link in TikTok, Instagram and X, on an iPhone and on Android):
 - [ ] Both buttons that start a game are visible without scrolling, and one tap opens the number pad with the question and the answer box above it.
