@@ -109,3 +109,40 @@ export function openSheet(title: string, text: string, remind: Reminder, closed:
 	dialog.showModal();
 	return { body, done: () => choose(remind.done), later };
 }
+
+/**
+ * Ask before something that cannot be undone. Not the browser's own confirm(): where a page is
+ * shown inside something else, that can be blocked, and then answers "no" without ever asking.
+ */
+export function askFirst(title: string, text: string, yes: string): Promise<boolean> {
+	if (typeof HTMLDialogElement === "undefined") return Promise.resolve(confirm(`${title}\n${text}`)); // Safari before 15.4
+	return new Promise((answer) => {
+		let sure = false;
+		const dialog = h(
+			"dialog",
+			{ class: "sheet", "aria-labelledby": "ask-title", "aria-describedby": "ask-text" },
+			h("h1", { id: "ask-title", tabindex: "-1", autofocus: true }, title),
+			h("p", { id: "ask-text", class: "muted" }, text),
+			h(
+				"div",
+				{ class: "row", style: "margin-top:16px" },
+				h("button", { class: "btn danger", type: "button", onclick: () => close(true) }, yes),
+				h("button", { class: "btn", type: "button", onclick: () => close(false) }, "Cancel"),
+			),
+		);
+		const close = (v: boolean) => {
+			sure = v;
+			dialog.close();
+		};
+		const left = () => close(false); // the back button: the question goes with its page
+		dialog.addEventListener("click", (e) => e.target === dialog && close(false));
+		dialog.addEventListener("close", () => {
+			window.removeEventListener("hashchange", left);
+			dialog.remove();
+			answer(sure);
+		});
+		window.addEventListener("hashchange", left);
+		document.body.append(dialog);
+		dialog.showModal();
+	});
+}

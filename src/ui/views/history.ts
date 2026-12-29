@@ -8,6 +8,7 @@ import { status } from "../../account/account";
 import { deleteSession } from "../../data/db";
 import { statsOf } from "../../engine/insights";
 import { fmtDate, fmtDuration, h, mount, toast } from "../dom";
+import { askFirst } from "../sheet";
 import { data, invalidate } from "../store";
 import { questionTable } from "./common";
 
@@ -95,9 +96,32 @@ function renderDetail(root: HTMLElement, s: SessionRecord, qs: QuestionRecord[])
 	const table = h("div");
 	const drawTable = () => mount(table, questionTable(qs, onlyWrong));
 	drawTable();
+	const remove = h(
+		"button",
+		{
+			class: "btn small danger",
+			type: "button",
+			onclick: async () => {
+				if (!(await askFirst("Delete this session?", `It goes with all its questions${status() ? ", on all your devices" : ""}. This cannot be undone.`, "Delete session"))) return;
+				remove.disabled = true;
+				try {
+					await deleteSession(s.id);
+				} catch {
+					remove.disabled = false;
+					toast("Could not delete it. Try again.");
+					return;
+				}
+				invalidate();
+				toast("Session deleted");
+				location.hash = "#/history";
+			},
+		},
+		"Delete session",
+	);
 	mount(
 		root,
-		h("p", null, h("a", { href: "#/history", class: "link small" }, "← History")),
+		// At the top, not under what can be a hundred questions.
+		h("div", { class: "spread history-top" }, h("a", { href: "#/history", class: "link small" }, "← History"), remove),
 		h("h1", null, s.label),
 		h("p", { class: "muted small" }, fmtDate(s.endedAt)),
 		h("div", { class: "list" }, sessionStats(s, qs).map(([k, v]) => h("div", { class: "spread" }, h("span", { class: "muted" }, k), h("span", { class: "num" }, v)))),
@@ -127,22 +151,6 @@ function renderDetail(root: HTMLElement, s: SessionRecord, qs: QuestionRecord[])
 			),
 		),
 		table,
-		h(
-			"button",
-			{
-				class: "btn danger",
-				type: "button",
-				style: "margin-top:24px",
-				onclick: async () => {
-					if (!confirm(`Delete this session and its questions${status() ? " on all your devices" : ""}? This cannot be undone.`)) return;
-					await deleteSession(s.id);
-					invalidate();
-					toast("Session deleted");
-					location.hash = "#/history";
-				},
-			},
-			"Delete session",
-		),
 	);
 }
 

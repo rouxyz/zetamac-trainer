@@ -862,6 +862,12 @@
 
 /* ---------- Wide screens: the pages go in the margin, left of the red line ---------- */
 
+/* On the same line as the button's words */
+[data-skin="squared"] #app .history-top > a.link {
+	align-self: center;
+	margin: 0;
+}
+
 @media (min-width: 900px) {
 	:root[data-skin="squared"] {
 		--cols: 26;

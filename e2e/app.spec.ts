@@ -187,6 +187,44 @@ test("export then import (replace) restores data", async ({ page }) => {
 	await expect(page.locator("#app")).toContainText("Normal · 120 s");
 });
 
+test("a game can be deleted from History, also where the browser's own pop-ups are blocked", async ({ page }, info) => {
+	await withHistory(page, info.outputPath("history.json"));
+	const games = page.locator('#app a[href^="#/history/"]:not([href$="compare"])');
+	const ask = page.getByRole("dialog");
+	const press = () => page.locator("#app").getByRole("button", { name: "Delete session" }).click();
+	// What a page inside another app or a frame gets: no question, and "no" for an answer.
+	await page.evaluate(() => void (window.confirm = () => false));
+	await page.goto("/#/history");
+	await expect(games).toHaveCount(7);
+	const second = await games.nth(1).getAttribute("href");
+	await games.nth(1).click();
+	// On the first screen, not under the questions.
+	await expect(page.locator("#app").getByRole("button", { name: "Delete session" })).toBeInViewport();
+
+	// Every way of not meaning it.
+	await press();
+	await expect(ask).toContainText("Delete this session?");
+	await ask.getByRole("button", { name: "Cancel" }).click();
+	await expect(ask).toHaveCount(0);
+	await press();
+	await page.keyboard.press("Escape");
+	await expect(ask).toHaveCount(0);
+	await press();
+	await expect(ask).toBeVisible();
+	await page.goBack();
+	await expect(ask).toHaveCount(0);
+	await expect(games).toHaveCount(7);
+
+	await games.nth(1).click();
+	await press();
+	await ask.getByRole("button", { name: "Delete session" }).click();
+	await expect(page.locator("#toast")).toContainText("Session deleted");
+	await expect(games).toHaveCount(6);
+	await page.reload();
+	await expect(games).toHaveCount(6);
+	await expect(page.locator(`#app a[href="${second}"]`)).toHaveCount(0);
+});
+
 test("all tabs render without errors", async ({ page }) => {
 	const errors: string[] = [];
 	page.on("pageerror", (e) => errors.push(e.message));
@@ -352,6 +390,8 @@ test.describe("accounts", () => {
 
 		await games(page).first().click();
 		await page.getByRole("button", { name: "Delete session" }).click();
+		await page.getByRole("dialog").getByRole("button", { name: "Delete session" }).click();
+		await expect(page.locator("#toast")).toContainText("Session deleted");
 		await expect(games(page)).toHaveCount(1);
 		await synced(page);
 		await other.goto(`${APP}/#/account`);
@@ -574,6 +614,8 @@ test.describe("optional sharing", () => {
 		await page.goto("/#/history");
 		await page.locator('#app a[href^="#/history/"]:not([href$="compare"])').first().click();
 		await page.getByRole("button", { name: "Delete session" }).click();
+		await page.getByRole("dialog").getByRole("button", { name: "Delete session" }).click();
+		await expect(page.locator("#toast")).toContainText("Session deleted");
 		await nextDay(page);
 		const removed = answered(page, "/stats/games");
 		await page.reload();

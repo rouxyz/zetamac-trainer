@@ -828,6 +828,11 @@ td:first-child {
 	opacity: 0.6;
 }
 
+.history-top {
+	align-items: center;
+	margin-bottom: 14px;
+}
+
 /* Sheets: the Home Screen guide, and asking about sharing */
 .sheet {
 	width: 100%;
