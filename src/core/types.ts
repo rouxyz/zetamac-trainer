@@ -129,13 +129,11 @@ export interface SessionPlan {
 	createdAt: number;
 	/** Earlier misses to bring back in this session. */
 	repair?: { op: Op; a: number; b: number }[];
-	/** Re-ask anything missed or slow a few questions later. */
-	retest?: boolean;
 	/**
-	 * Operations for which a re-ask (`retest`) or a problem from the book (`repair`) is another problem of
-	 * the same type, about as hard, in place of the exact one. Only simulations set it, never the coach.
+	 * What comes a few questions after a miss or a slow answer: a different problem of the same type.
+	 * "same" is the very same problem again, as up to version 1.9.1; only simulations still ask for it.
 	 */
-	sibling?: { retest?: readonly Op[]; repair?: readonly Op[] };
+	followUp?: "type" | "same";
 	/** Show a pace target per question, starting at this multiple of the user's typical time. */
 	paceFactor?: number;
 	/** Show the first step of the method up front for this many focus questions. */

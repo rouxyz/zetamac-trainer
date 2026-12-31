@@ -18,6 +18,7 @@ import { clamp } from "../src/core/stats";
 import type { Mode, Question, QuestionRecord, SessionPlan, SessionRecord } from "../src/core/types";
 import { problemKey } from "../src/engine/deck";
 import { averageMs, fitPace } from "../src/engine/pace";
+import { wrongFor } from "./sim";
 
 export interface LearnerSpec {
 	/** Starting average time per type, ms, before errors. */
@@ -376,8 +377,7 @@ export function playSession(
 		if (wrong) {
 			t += rt * 0.5;
 			if (game.tick()) break;
-			const w = q.answer % 10 === 9 ? q.answer - 1 : q.answer + 1;
-			game.input(String(w));
+			game.input(String(wrongFor(q.answer)));
 			t += rt * 0.5;
 		} else t += rt;
 		if (game.tick()) break;

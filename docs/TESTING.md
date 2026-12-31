@@ -6,7 +6,7 @@
 
 To test two copies of the repository at once, give each its own ports: `APP_PORT=4183 ACCOUNTS_PORT=8809 npm run check`. A run with its own ports never reuses a server that is already running.
 
-**Unit tests: `tests/`, Vitest, 251 tests.**
+**Unit tests: `tests/`, Vitest, 262 tests.**
 
 | File | Covers |
 |---|---|
@@ -24,8 +24,9 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | `coach.test.ts` | **Problem types** cover a Normal game exactly once with the right shares. **Methods:** the first step always works out to the right answer. |
 | | **Pace model** finds what costs this user time; the projected score is right even from sessions that were nothing like a Normal game, and the harder problems of a coach session do not lower it. |
 | | **Trajectory.** Forecast direction and widening, ahead and behind, a weekly goal that cannot move mid-week, and sparse or massed history. |
-| | **Problem book** scheduling. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work. |
-| | **Coach sessions.** Normal-range questions only, re-tests, a pace target that settles near two in three, worked steps that fade. |
+| | **Problem book** scheduling, × and ÷ only. **Coach:** picks the costliest types, asks for checkpoints, switches to method work only for good reasons, and does not get stuck on accuracy work or take the clock away because of typos. |
+| | **Coach sessions.** Normal-range questions only, a different problem of the same type after a miss and none after a typo, nothing asked twice in a session or a day, at most five problems from the book, a pace target that settles near two in three, worked steps that fade. |
+| `typo.test.ts` | **Typos against mistakes:** every pair of keys, swapped digits, how fast is fast enough, and what is never a typo. |
 | `learner.test.ts` | **Whole programme** on a simulated learner (`tests/learner.ts`): the coach is never much worse than plain Normal games, the projection tracks the learner's true level, and forecasts catch most learners. It says nothing about how fast a real person improves. |
 | `programme.test.ts` | **The simulator behind `npm run simulate`:** its true score matches the Normal games it plays, it plans exactly what the app's coach would, every way of practising gets the same time, and a result is called only by the rules fixed in advance. Whether the coach helps is not tested, because that depends on assumptions. |
 | `forecast.test.ts` | **`npm run forecast`:** a forecast never uses anything from after its moment, the averages and ranges are right, and nothing is concluded from too few games or days. |
@@ -57,7 +58,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 - the Progress page, and the forecast moving with the planned days per week; months of games staying readable in the charts;
 - deleting a game from History: asked first by the app itself, so also where the browser's own pop-ups are blocked, and nothing goes on Cancel, Escape or the back button;
 - accounts, with two browsers as two devices: sign-up checks, log-in, games and deletions crossing over, a game played on after a second window recovered part of it, password change, log-out and account deletion;
-- a coach session: pace bar, first step after a miss, the miss coming back, and the report;
+- a coach session: pace bar, first step after a miss, another problem of that type and never the same one, also when the session is played again, and the report;
 - standard games showing none of that help;
 - sharing: nothing sent while off, the exact content shown, no log-in, ids or dates attached, once a day, deleted when choosing less, and switching off on one device reaches another that was offline;
 - being asked about sharing: only after the second game, never over a game or its results, not on the same visit as the Home Screen guide, final once answered, and nothing sent before that;

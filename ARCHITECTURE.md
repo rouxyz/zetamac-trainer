@@ -19,10 +19,11 @@ src/
     pace.ts              personal time model for any problem; projected Normal score
     trajectory.ts        learning curve, expected path, weekly goals, milestones
     leaks.ts             points on offer per problem type
-    deck.ts              problem book: exact problems to bring back, and when
+    typo.ts              slips of the finger, told from mistakes
+    deck.ts              problem book: exact × and ÷ problems to bring back, and when
     coach.ts             all of the above in one object; recommends the next session
     planner.ts           sessions the user picks by hand, and calibration
-    sampler.ts           plan → next question: re-tests, pace target, in-session adaptation
+    sampler.ts           plan → next question: follow-ups, pace target, in-session adaptation
     insights.ts          post-session, weekly and monthly reports
   account/
     crypto.ts            password → keys; encrypting and compressing games

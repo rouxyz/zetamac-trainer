@@ -161,7 +161,9 @@ This document records what the training design rests on. It covers two areas: th
 | H3 | The fatigue heuristic separates a bad day from a real decline. | Flagged sessions are listed, so the user can judge. Deterioration requires at least 2 sessions. |
 | H4 | An 80% target success rate is a good default for weakness practice. | The target is a setting that the user can change. |
 | H5 | Counting effective practice days as 1 − e^(−answers/150) predicts progress better than counting answers. | "Where you should be" uses it. If heavy days regularly beat the prediction, the formula is wrong. |
-| H6 | Re-tests, pace targets and methods beat plain Normal games. | Not yet. It needs people practising both ways for the same time, scored by plain Normal games (`docs/TESTING.md`). Checkpoints against the forecast show whether the forecast is right, not whether the coach helped, and simulation cannot settle it (`ADAPTIVE_ENGINE.md` §6.5). |
+| H6 | Follow-ups, pace targets and methods beat plain Normal games. | Not yet. It needs people practising both ways for the same time, scored by plain Normal games (`docs/TESTING.md`). Checkpoints against the forecast show whether the forecast is right, not whether the coach helped, and simulation cannot settle it (`ADAPTIVE_ENGINE.md` §6.5). |
+| H7 | A wrong last digit on a neighbouring key that is put right within about a second is a typo, not a mistake. | From any history. Compare digits one apart that touch on the pad (4 and 5, 8 and 9) with digits one apart that do not (3 and 4, 6 and 7). If only counting slips were behind them, both would be equally common and take equally long to put right. |
+| H8 | After a miss, another problem of the type teaches more than the same one again. | Not yet. It would take following half of the misses, picked at random, with the same problem, and comparing how those types go on later days. |
 
 ### A12. Added in version 1.1: forecasting, goals, spacing within a day
 
@@ -185,12 +187,27 @@ This document records what the training design rests on. It covers two areas: th
 - **A flat stretch triggers a change of method,** not more of the same (Donner & Hardy).
 - **Practice is counted in days, with diminishing returns within a day.** After about 250 answers the app says the day is done.
 - **Pace pressure is on by default, but only in timed sessions, and only while accuracy holds** (Jazbutis, McNeil).
-- **Misses return within the session and on later days** (Rawson & Dunlosky).
+- **Missed × and ÷ problems return on later days** (Rawson & Dunlosky). Within the session they did too until version 1.9.1 (see A13).
 - **Weekly goals are specific and moderately hard:** about an even chance.
 
 **Typical Zetamac gains.** The only figures found were from interview-preparation sites and forum posts, for example 15 to 20 points in three to six weeks of daily practice. No controlled study turned up. They set the centre of the τ prior, with a wide spread because they are weak evidence.
 
 **From Ultra Tuition,** an AI tutoring app, three ideas mentioned in its public release notes: separate Learn and Practise modes, attempting before being helped, and help that arrives while the question stays open. The notes do not say how it adapts, so nothing else here is based on it.
+
+### A13. Added in version 1.10: the same problem or the same type, and why an answer was wrong
+
+**How these were read.** Citations were checked on Crossref. For the last two the whole abstract was read there. For the first, only passages of the abstract that a search engine quoted.
+
+| Source | Finding | Evidence |
+|---|---|---|
+| Rickard, Lau & Pashler (2008), *Spacing and the transition from calculation to retrieval*, Psychonomic Bulletin & Review 15(3), 656–661. [doi:10.3758/PBR.15.3.656](https://doi.org/10.3758/PBR.15.3.656) | When arithmetic problems came round sooner, people answered faster and remembered more answers **during practice**. In a test days later "the pattern reversed". | Experimental, and close to the question here. |
+| Butowska-Buczyńska et al. (2024), *The role of variable retrieval in effective learning*, PNAS 121(44), e2413511121. [doi:10.1073/pnas.2413511121](https://doi.org/10.1073/pnas.2413511121) | Practising with varied cues led to better learning than with the same cue, at once and a day later. The learners themselves believed the opposite. | Seven experiments; foreign vocabulary, not arithmetic. |
+| Sleeman et al. (1989), *Studies of diagnosis and remediation with high school algebra students*, Cognitive Science 13(4), 551–568. [doi:10.1207/s15516709cog1304_3](https://doi.org/10.1207/s15516709cog1304_3) | Teaching aimed at each student's own error was "not clearly more effective" than teaching the right method again. | Three studies; school algebra. |
+
+**Implications for the app:**
+
+- **A miss is followed by another problem of the type, not by the same one seconds later.** Gains on one exact problem are mostly gains on that problem (A1), and an exact + or − problem hardly ever comes up again in a Normal game. For × and ÷ exact problems are still worth learning, but spaced over days.
+- **The app does not try to explain mistakes.** It tells typos apart, because those call for no practice at all. Beyond that, what to practise would be the same whatever the cause.
 
 ---
 

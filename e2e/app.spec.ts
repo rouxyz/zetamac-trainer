@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { type Browser, devices, expect, type Page, test } from "@playwright/test";
+import { bucketOf } from "../src/core/buckets";
+import { beside } from "../tests/sim";
 import { answer, importInput, solve, withHistory, withMonths } from "./game";
 import { ACCOUNTS, APP } from "./ports";
 import { openOwn, serveApp } from "./serve";
@@ -277,39 +279,66 @@ test("months of games stay readable: a line by weeks, and specks instead of ring
 	await expect(page.locator("#app .chart").first().locator(".speck")).toHaveCount(120);
 });
 
-test("a coach session shows a pace bar, a first step after a miss, and brings the miss back", async ({ page }, info) => {
+test("a coach session shows a pace bar and a first step after a miss, and then asks another problem of that type, never the same one", async ({ page }, info) => {
 	await withHistory(page, info.outputPath("history.json"));
 	await page.goto("/#/train");
 	await page.getByRole("button", { name: "Score builder" }).click();
 	await expect(page.locator("#app")).toContainText("points per game");
+	await expect(page.locator("#app")).toContainText("a different question of the same type");
 	await page.getByRole("button", { name: "Start session" }).click();
 	await expect(page.locator(".g-pace")).toBeVisible();
 	const input = page.locator(".g-input");
-	let missed = "";
+	const parts = (text: string) => {
+		const [a, sign, b] = text.trim().split(" ");
+		return { a: +a, b: +b, op: ({ "+": "add", "-": "sub", "×": "mul", "÷": "div" } as const)[sign]! };
+	};
+	const type = (text: string) => bucketOf(parts(text).op, parts(text).a, parts(text).b);
+	let missed = -1;
 	const asked: string[] = [];
 	for (let i = 0; i < 24; i++) {
 		const text = (await page.locator(".g-problem").textContent())!;
 		asked.push(text);
 		const ans = solve(text);
-		const [a, op, b] = text.split(" ");
-		// Miss the first big multiplication or borrow-free-to-split subtraction: those always have a first step.
-		if (!missed && (op === "×" ? Math.min(+a, +b) !== 10 && Math.max(+a, +b) > 12 : op === "+" && +b % 10 !== 0 && +a % 10 !== 0 && +a > 10 && +b > 10)) {
-			missed = text;
-			await input.pressSequentially(String(ans % 10 === 9 ? ans - 1 : ans + 1));
+		const { a, b, op } = parts(text);
+		// Miss the first big multiplication, or addition that is easier to split: those always have a first step.
+		if (missed < 0 && (op === "mul" ? Math.min(a, b) !== 10 && Math.max(a, b) > 12 : op === "add" && b % 10 !== 0 && a % 10 !== 0 && a > 10 && b > 10)) {
+			missed = i;
+			await input.pressSequentially(String(String(ans + 10).length === String(ans).length ? ans + 10 : ans - 10));
 			await expect(page.locator(".g-hint")).toHaveText(/^Try .*\d/);
 			await expect(page.locator(".g-hint")).not.toContainText(String(ans));
 			await input.fill("");
+		} else if (missed >= 0 && i === missed + 1) {
+			// The key beside the right one, put right in the same breath.
+			await input.evaluate((el, tries) => {
+				for (const x of tries) {
+					(el as HTMLInputElement).value = x;
+					el.dispatchEvent(new Event("input", { bubbles: true }));
+				}
+			}, [String(beside(ans)), "", String(ans)]);
+			await expect(page.locator(".g-score")).toHaveText(`Score: ${i + 1}`);
+			continue;
 		}
 		await input.pressSequentially(String(ans));
 		await expect(page.locator(".g-score")).toHaveText(`Score: ${i + 1}`);
-		if (missed && asked.length - asked.indexOf(missed) > 9) break;
+		if (missed >= 0 && i > missed + 8) break;
 	}
-	expect(missed).not.toBe("");
-	expect(asked.filter((t) => t === missed).length).toBe(2);
+	expect(missed).toBeGreaterThanOrEqual(0);
+	expect(new Set(asked).size).toBe(asked.length);
+	expect(asked.slice(missed + 4, missed + 7).map(type)).toContain(type(asked[missed]));
 	await page.getByRole("button", { name: "End game" }).click();
 	await expect(page.locator("#overlay")).toContainText("Projected Normal score");
 	await expect(page.locator("#overlay")).toContainText("Beat the pace on");
-	await expect(page.locator("#overlay")).toContainText("1 missed, 1 put right");
+	await expect(page.locator("#overlay")).toContainText("1 missed. The next question of the same type was right.");
+	await expect(page.locator("#overlay")).toContainText("1 typo put right at once. It does not count as something to practise.");
+	// Played again at once, it asks others.
+	await page.getByRole("button", { name: "Repeat this session" }).click();
+	for (let i = 0; i < 12; i++) {
+		const text = (await page.locator(".g-problem").textContent())!;
+		expect(asked).not.toContain(text);
+		asked.push(text);
+		await input.pressSequentially(String(solve(text)));
+		await expect(page.locator(".g-score")).toHaveText(`Score: ${i + 1}`);
+	}
 });
 
 test("standard games stay plain Zetamac: no pace bar and no method hints", async ({ page }, info) => {

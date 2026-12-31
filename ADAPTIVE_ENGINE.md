@@ -72,7 +72,7 @@ A new skill starts from the user's **general rating**, not zero, so a first answ
 
 These use each skill's last **60** answers (the "window") (A9):
 
-- **Accuracy:** first-try accuracy, with a Wilson 95% interval.
+- **Accuracy:** the share known at the first try, with a Wilson 95% interval. A typo put right at once counts as known (§3.7).
 - **Median and quartiles** of reliable, first-try-correct response times.
 - **Speed ratio:** how slow this skill is *for its difficulty*, relative to this user.
   1. A personal speed model is fitted: `log(rt) = a + b·difficulty`, by least squares on up to 3,000 recent answers.
@@ -112,6 +112,18 @@ Within one session of at least 24 answers, the last third is compared with the f
 ### 3.6 Spaced review of mastered skills (A5, hypothesis H1)
 
 A skill enters review when a session shows it at ≥ 90% accuracy and ≤ 1.15× speed (with ≥ 3 answers), after it already has 25+ answers at ≥ 95% window accuracy. Its first review is due 1 day later. A session after the due date that passes the same test doubles the interval, capped at 30 days. A failed review resets it to 1 day.
+
+### 3.7 Typos (`typo.ts`, hypothesis H7)
+
+Hitting the wrong key says nothing about what you know. So a wrong first try counts as a typo, and as known, if **all** of these hold:
+
+- it was the only wrong entry;
+- its last digit is a key that touches the right one on a phone's number pad (1 2 3, 4 5 6, 7 8 9, and 0 under the 8), or two neighbouring digits have changed places;
+- the right answer was in within 0.95 s of the first key, plus 0.25 s for every digit after the first **(tunable)**.
+
+Both signs are needed. A miscalculated digit is next to the right key by luck about three times in ten, and a small miscalculation is sometimes seen at once. A wrong digit further left is never called a typo: being one out there is usually a carry gone wrong. The rule still gets some wrong, so nothing drastic hangs on a single answer.
+
+**Where it matters:** ratings and status, the accuracy that decides on method work (§6.2), follow-ups (§6.3) and the problem book (§6.4). **Where it does not:** the time a typo took is lost all the same, so scores, the pace model, the forecast and "where the points are" include it. History, Stats and the results show every wrong first try as one.
 
 ## 4. Sessions you pick by hand (`planner.ts`)
 
@@ -181,25 +193,30 @@ In order:
 
 1. **Calibration.** Fewer than 120 answers, or fewer than 4 main categories measured.
 2. **Checkpoint.** A plain Normal game with no help: after 300 training answers without one, or two days and 60 answers. Without these there is no evidence that training transfers.
-3. **Method work.** Untimed, 24 questions, one problem type, with the first step worked out for the first three. Used when overall accuracy is clearly below 85%, when a focus type is clearly below 85%, or when it is **stuck**: 60+ answers over 6+ days in three weeks with no gain. At most one session in four.
+3. **Method work.** Untimed, 24 questions, one problem type, with the first step worked out for the first three. Used when overall accuracy is clearly below 85%, typos aside, when a focus type is clearly below 85%, or when it is **stuck**: 60+ answers over 6+ days in three weeks with no gain. At most one session in four.
 4. **Score builder.** The default: 120 seconds.
    - about half on the top type of each family (+, −, ×, ÷), shared by priority;
-   - about a sixth from the problem book;
+   - about one in eight, and at most five, from the problem book;
    - up to 8% on types with fewer than 12 answers;
    - the rest Normal questions.
 
 ### 6.3 Inside a coach session (`sampler.ts`)
 
-- **Re-tests.** A miss, or an answer 1.6× slower than usual for that problem, comes back 4 to 6 questions later, up to three times.
+- **Follow-ups.** After a miss, or an answer 1.6× slower than usual for that problem, a **different problem of the same type** comes 4 to 6 questions later: of a dozen drawn at random, the one that usually takes you closest to the same time. If that goes wrong too, another follows, up to three. Up to version 1.9.1 it was the very same problem, which can be answered by remembering what was typed a few seconds ago (A13).
+- **Nothing twice.** No problem comes twice in a session, nor twice in a day in coach sessions, unless a type has run out: the × and ÷ types have 66 to 121 problems each. That holds when a session is played again, too.
 - **Pace bar.** A target time for each exact problem, starting at 0.9× your typical time. It tightens by 1.5% when beaten and eases by 2.8% when not, which settles at about two beaten in three. Nothing happens when it runs out.
 - **First step after a miss.** For example `12 × 47` shows "Try 470 + 94". The question stays open and the answer is not given. Never shown in Normal, Benchmark or checkpoint games.
 - **Easier to harder** within each type, using the pace model.
 
 ### 6.4 Problem book (`deck.ts`)
 
-Every Normal-range problem you miss or are clearly slow on is kept. Slow means over 1.6× your usual time for that problem **at the time**, so getting faster does not fill the book with old answers. It can return from the next day, then 3 and 7 days after each clean answer. Three clean answers on separate days clear it; a miss starts it again. × and ÷ problems come first, because a Normal game draws them from a pool nine times smaller than + and −.
+Every × and ÷ problem in the Normal range that you miss or are clearly slow on is kept. Slow means over 1.6× your usual time for that problem **at the time**, so getting faster does not fill the book with old answers. It can return from the next day, then 3 and 7 days after each clean answer. Three clean answers on separate days clear it; a miss starts it again. A Score builder brings back at most five.
+
+**Not + and −.** A Normal game draws × and ÷ from about 1,000 problems each, so one of them comes round again in some 70 games. It draws + and − from nearly 10,000 each, so there it takes some 650. An exact + or − problem is not worth coming back to; its type is.
 
 ### 6.5 What the simulations say
+
+**These are results for the coach up to version 1.9.1.** What changed in 1.10 is at the end of this section, before "How it was done".
 
 **Does the coach beat plain Normal games? Nobody knows yet.** In simulation it depends on assumptions that nobody has measured: mainly how often people find a quicker method by themselves, how much a method the app shows them helps, and whether practising against the pace bar teaches more than practising without it. **Where the coach's extras are assumed to do nothing special, the coach is behind.**
 
@@ -222,7 +239,7 @@ Difference in the true Normal score after four weeks, coach minus plain games, f
 | Speed gained from a shown method | below about 7% |
 | Chance that one shown first step changes the method | below about 2% |
 | What an answer against the pace bar teaches | below about 0.9 of a normal answer |
-| What a re-test teaches | below about half of a new problem |
+| What a re-test teaches (the same problem again) | below about half of a new problem |
 | Chance of finding a better method alone (added later) | above about 1 in 200 answers |
 
 The last row and the next table were **added after the planned results and a first review.** They use 150 of the same learners, so each figure is good to about ±0.4.
@@ -253,7 +270,24 @@ The last row and the next table were **added after the planned results and a fir
 - **Targeting and the problem book cost a little** instead of helping. They ask slower problems, so there are fewer answers in the same time. Types picked at random do as well as the coach's choice (−0.04, −0.14 to +0.07).
 - **Hurrying helps the coach here,** although it brings more errors: +0.47 (+0.04 to +0.90) from no hurry to full. Quicker answers mean more of them, and each is assumed to teach as much. Let hurried answers teach 30% less and the coach's lead is gone.
 
-**The engine was not changed.** Taking out targeting and the problem book passed rules 1 to 4, but it was thought of after seeing the results, and rule 5, the same again on new learners, has not been run. It also rests on something the ranges never varied: that an answer teaches the same however long it took, which favours whatever asks quick questions. And its advantage is gone if knowing one exact problem makes it 50% quicker.
+**The engine was not changed because of this.** Taking out targeting and the problem book passed rules 1 to 4, but it was thought of after seeing the results, and rule 5, the same again on new learners, has not been run. It also rests on something the ranges never varied: that an answer teaches the same however long it took, which favours whatever asks quick questions. And its advantage is gone if knowing one exact problem makes it 50% quicker.
+
+#### Since version 1.10: another problem of the type, or the same one
+
+The coach now follows a miss with another problem of the type, brings back at most five problems from the book, × and ÷ only, and ignores typos. This is the same coach with only the old rule put back, the very same problem after a miss, **minus** the coach as it is:
+
+| What a repeat is assumed to teach, against a new problem | Points after four weeks |
+|---|---|
+| **Neutral:** as much | +0.04 (−0.03 to +0.10), 100 learners |
+| Helpful: 2.5 times as much | +1.58 (+1.16 to +2.01), 60 learners |
+| Harmful: 0.3 times as much | −0.82 (−1.04 to −0.60), 60 learners |
+| Varied: ¼ to 4 times, 1.35 on average | +0.45 (+0.09 to +0.80), 100 learners |
+
+- **The simulation cannot decide this.** The answer is whatever a repeat is assumed to teach, and nobody has measured that. By the rules fixed in advance, too, it is "it depends".
+- The two are level when a repeat teaches about 0.9 times as much as a new problem. That is for learners who answer a repeat a quarter quicker. For learners who miss more and are no quicker on a repeat, it is about 1.5 times.
+- **So the rule was changed for other reasons.** Some 15 seconds later, an answer can be remembered instead of worked out. What evidence there is on that favours a longer gap (RESEARCH.md A13). And the exact problem, if it is + or −, hardly ever comes up again (§6.4).
+
+`npm run simulate -- --policies coach,sameAgain --world neutral` runs the comparison.
 
 #### How it was done
 
@@ -295,7 +329,7 @@ The last row and the next table were **added after the planned results and a fir
 ## 7. Reports
 
 - **Explanations.** Every plan carries its reasons, the statistics behind them, its goal and its question mix. The Train tab shows all of it.
-- **After a coach session** the report gives the projected score before and after, how often the pace was beaten, and how many misses were put right.
+- **After a coach session** the report gives the projected score before and after, how often the pace was beaten, how the next question of the same type went after each miss, and how many typos were put right at once.
 - **Claims of change** (`insights.ts`) need ≥ 8 timed answers on both sides and a 10% difference in medians, or a two-proportion z-test at about 95% for accuracy. Otherwise the report says "no clear change".
 
 ## 8. Known limitations
@@ -306,4 +340,4 @@ The last row and the next table were **added after the planned results and a fir
 - **"Effective practice days" is a design choice.** Spreading practice out is well supported; the exact formula is not.
 - **Changing the planned days per week recomputes past goals too,** because goals are derived from history and not stored.
 - **The thresholds are reasonable defaults, not validated parameters.** This applies to 15/25 observations, 85/95% accuracy, 1.25× speed, and the review intervals. The Benchmark mode exists so their real effect can be checked over time (H2).
-- **"Right first time" counts typos as errors.** The engine cannot tell a slip from a retrieval error.
+- **Typos are told from mistakes by a rule of thumb** (§3.7). It assumes a phone's number pad, and it will take some small miscalculations for typos and some slow typos for mistakes. Someone who types on the number row of a keyboard has other neighbours, so there it finds fewer.

@@ -3,7 +3,7 @@
 
 import { methodFor } from "../../core/methods";
 import { fmtPct, fmtSec } from "../../core/stats";
-import type { Coach } from "../../engine/coach";
+import { type Coach, FROM_BOOK } from "../../engine/coach";
 import { DAY_MS, MIN_ANSWERS, startOfDay, type Track, type Trajectory, type WeekGoal } from "../../engine/trajectory";
 import { numberLine, trajectoryChart } from "../charts";
 import { chips, fmtDate, h, mount } from "../dom";
@@ -143,7 +143,7 @@ function leakSection(c: Coach): HTMLElement {
 			{ class: "leak" },
 			h("div", { class: "spread" }, h("span", null, l.bucket.label), h("span", { class: "num" }, `+${l.points.toFixed(1)}`)),
 			h("div", { class: "bar", style: `width:${Math.max(2, (l.points / max) * 100).toFixed(1)}%` }),
-			h("div", { class: "small muted", style: "margin-top:6px" }, `${fmtSec(l.nowMs)} now, ${fmtSec(l.goalMs)} on good answers · ${l.n ? fmtPct(l.accuracy) : "–"} first try${l.stuck ? " · stuck" : ""}`),
+			h("div", { class: "small muted", style: "margin-top:6px" }, `${fmtSec(l.nowMs)} now, ${fmtSec(l.goalMs)} on good answers · ${l.n ? fmtPct(l.accuracy) : "–"} right first time${l.stuck ? " · stuck" : ""}`),
 			m ? h("details", null, h("summary", null, "Quick method"), h("p", { class: "small", style: "margin:4px 0 0" }, m.how), h("p", { class: "small num muted", style: "margin:2px 0 0" }, m.example)) : null,
 		);
 	};
@@ -151,7 +151,7 @@ function leakSection(c: Coach): HTMLElement {
 		"div",
 		null,
 		h("h2", null, "Where your points are"),
-		h("p", { class: "small muted" }, "Points a Normal game would gain if you did each type at the speed you already reach on your better answers. Coach sessions work down this list."),
+		h("p", { class: "small muted" }, "Points a Normal game would gain if you did each type at the speed you already reach on your better answers. Coach sessions work down this list. A typo you put right at once counts as right here."),
 		h("div", { class: "chart" }, top.map(row)),
 		h(
 			"details",
@@ -172,8 +172,9 @@ function bookSection(c: Coach): HTMLElement {
 		"div",
 		null,
 		h("h2", null, "Problem book"),
-		h("p", { class: "small" }, n ? `${n} problems you got wrong or were slow on are waiting${c.deck.cleared ? `, and ${c.deck.cleared} have been cleared` : ""}. Each coach session brings back up to ten.` : "Empty. Problems you get wrong or are slow on will collect here."),
-		c.due.length ? h("p", { class: "small muted num" }, `Next up: ${c.due.slice(0, 6).map((i) => `${i.a} ${{ add: "+", sub: "-", mul: "×", div: "÷" }[i.op]} ${i.b}`).join(", ")}`) : null,
+		h("p", { class: "small" }, n ? `${n} ${n === 1 ? "problem" : "problems"} you got wrong or were slow on ${n === 1 ? "is" : "are"} waiting${c.deck.cleared ? `, and ${c.deck.cleared} ${c.deck.cleared === 1 ? "has" : "have"} been cleared` : ""}. ${n === 1 ? "" : "They are all × or ÷. "}Each Score builder brings back up to ${FROM_BOOK}.` : "Empty. × and ÷ problems you get wrong or are slow on will collect here."),
+		h("p", { class: "small muted" }, "The exact same + or − problem hardly ever turns up twice, so for those you get others of the same type instead."),
+		c.due.length ? h("p", { class: "small muted num" }, `Next up: ${c.due.slice(0, FROM_BOOK).map((i) => `${i.a} ${{ add: "+", sub: "-", mul: "×", div: "÷" }[i.op]} ${i.b}`).join(", ")}`) : null,
 	);
 }
 

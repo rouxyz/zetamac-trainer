@@ -30,7 +30,8 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 
 **Modes:**
 - **Coach:** the recommended next session, with its reasons. Usually a **Score builder**, sometimes **Method** work without a clock, or a plain **Checkpoint** game.
-- In coach sessions, misses come back a few questions later and again on later days, a pace bar follows your speed, and a miss shows the first step of a quicker method.
+- In coach sessions a pace bar follows your speed, and a miss shows the first step of a quicker method. A few questions later you get a **different question of the same type**, so that you practise working it out and not remembering the answer. The × and ÷ problems you missed come back on later days, up to five a game.
+- **Typos do not count as something to practise,** if you put them right at once. They still cost you the time they took.
 - **Focus:** any operation or skill.
 - **Speed**, **Accuracy** (untimed) and **Mixed**.
 - **Benchmark:** fixed rules, comparable over time.

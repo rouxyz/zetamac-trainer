@@ -44,7 +44,7 @@ function train(policy: "plain" | "coach", s: LearnerSpec, days: number, seed: nu
 				const plan = recommend(c, p, { now: t, recent });
 				if (plan.kind === "calibration" || plan.kind === "checkpoint") r = standard(plan, t);
 				else {
-					const sampler = new Sampler(plan, p, rng, c.pace);
+					const sampler = new Sampler(plan, p, rng, c.pace, c.today.problems);
 					r = playSession(learner, { start: t, mode: "adaptive", label: plan.title, durationSec: plan.durationSec, questionLimit: plan.questionCount, plan, settings: null, next: (i) => sampler.next(i), observe: (x) => sampler.observe(x) });
 				}
 				recent.unshift(plan);

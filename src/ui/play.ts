@@ -8,6 +8,7 @@ import { firstStep } from "../core/methods";
 import { playedInFull } from "../core/played";
 import type { GameSettings, Mode, Question, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
 import { deleteSession, kvAll, kvDelete, kvSet, saveSession, sessionIds } from "../data/db";
+import { problemKey } from "../engine/deck";
 import { fitPace } from "../engine/pace";
 import { detectFatigue } from "../engine/profile";
 import { Sampler } from "../engine/sampler";
@@ -54,6 +55,14 @@ interface Draft {
 }
 const DRAFT = "draft:";
 let wired = false;
+
+const asked = { day: "", problems: new Set<string>() };
+/** Problems asked today since the app was opened. `store.coach` has the ones from before, but not yet those of a game that has only just ended. */
+function askedToday(): Set<string> {
+	const day = new Date().toDateString();
+	if (asked.day !== day) Object.assign(asked, { day, problems: new Set() });
+	return asked.problems;
+}
 
 function uuid(): string {
 	return typeof crypto.randomUUID === "function"
@@ -131,7 +140,7 @@ export function startGame(config: GameConfig): void {
 	let next: (i: number) => Question;
 	let sampler: Sampler | null = null;
 	if (config.plan && !isPlainGame(config.plan) && store.profile) {
-		sampler = new Sampler(config.plan, store.profile, rng, store.coach?.pace ?? null);
+		sampler = new Sampler(config.plan, store.profile, rng, store.coach?.pace ?? null, [...(store.coach?.today.problems ?? []), ...askedToday()]);
 		next = (i) => sampler!.next(i);
 	} else {
 		const src = standardSource(config.settings ?? (store.settings.game as GameSettings), rng);
@@ -340,6 +349,7 @@ function end(quitEarly = false): void {
 	if (c.game.state !== "over") c.game.finish();
 	const session = buildSession(c.game, c.config, quitEarly);
 	const records = [...c.game.records];
+	for (const r of records) askedToday().add(problemKey(r));
 	teardown();
 	const saved = persist(session, records);
 	onFinish({ session, records, saved, config: c.config });

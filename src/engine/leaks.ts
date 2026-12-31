@@ -8,12 +8,13 @@ import { clamp, quantile } from "../core/stats";
 import type { QuestionRecord } from "../core/types";
 import { bucketTimes, expectedMs, type PaceModel, scoreFor, timedAnswers } from "./pace";
 import { startOfDay } from "./trajectory";
+import { isMiss } from "./typo";
 
 export interface Leak {
 	bucket: Bucket;
 	/** Timed answers of this type, ever. */
 	n: number;
-	/** First-try accuracy over the last 40. */
+	/** Share known at the first try over the last 40. A typo put right at once counts as known. */
 	accuracy: number;
 	/** Average time now, slips included, for a typical problem of this type. */
 	nowMs: number;
@@ -60,7 +61,7 @@ export function findLeaks(m: PaceModel, questions: readonly QuestionRecord[], un
 		return {
 			bucket,
 			n: qs.length,
-			accuracy: recent.length ? recent.filter((q) => q.firstTryCorrect).length / recent.length : Number.NaN,
+			accuracy: recent.length ? recent.filter((q) => !isMiss(q)).length / recent.length : Number.NaN,
 			nowMs,
 			goalMs,
 			points: scoreFor(msPerQuestion - bucket.share * (nowMs - goalMs)) - scoreFor(msPerQuestion),

@@ -6,7 +6,7 @@
 //   npm run simulate -- --full                       the whole plan below, over an hour
 //   npm run simulate -- --later                      the checks added afterwards, about 40 minutes
 //   npm run simulate -- --learners 200 --policies plain,coach,noFocus --world neutral
-//   npm run simulate -- --policies coach,sibling --set repeatValue=0.5,itemShare=0.1      everyone gets these values
+//   npm run simulate -- --policies coach,sameAgain --set repeatValue=0.5,itemShare=0.1    everyone gets these values
 //   npm run simulate -- --export made-up.json --learner 7      a made-up backup file
 //
 // THE RULES, fixed before any coach was compared with anything (see the git history).
@@ -53,6 +53,11 @@
 // To run it: `--policies plain,coach,helpersOnly --first 10001 --learners 400 --save a.json`,
 // the same with `--world neutral --first 12001 --learners 300 --save b.json`, and then
 // `--from a.json,b.json`.
+//
+// CHANGED SINCE. From version 1.10 the coach follows a miss with another problem of the
+// same type, takes at most five problems from the book, × and ÷ only, and ignores typos.
+// All results above are for the coach before that. `sameAgain` brings back the old rule
+// after a miss: the very same problem.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -113,9 +118,9 @@ function changes(check: string): { assumptions?: Partial<Assumptions>; fixed?: P
 }
 
 const ADDED = "helpersOnly";
-/** Not part of either plan below: run them with `--policies`. */
-const SIBLINGS = ["sibling", "siblingBook", "siblingNotTimes"];
-const others = POLICIES.map((p) => p.key).filter((k) => k !== "plain" && k !== "coach" && k !== ADDED && !SIBLINGS.includes(k));
+/** Not part of either plan below: run it with `--policies`. */
+const OLD_RULE = "sameAgain";
+const others = POLICIES.map((p) => p.key).filter((k) => k !== "plain" && k !== "coach" && k !== ADDED && k !== OLD_RULE);
 const two = ["plain", "coach"];
 const LATER_JOBS: Job[] = [
 	...Object.keys(LATER).map((check): Job => ({ world: "varied", first: 1, learners: 150, policies: two, days: 28, check })),

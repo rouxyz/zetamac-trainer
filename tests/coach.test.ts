@@ -11,7 +11,7 @@ import { averageMs, fitPace, normalGameMs, scoreFor, typicalMs } from "../src/en
 import { buildProfile, DAY } from "../src/engine/profile";
 import { Sampler } from "../src/engine/sampler";
 import { addDays, buildTrajectory, dayPoints, dayValue, formNow, predict, startOfDay, startOfWeek, weekPoints } from "../src/engine/trajectory";
-import { baseline, type Player, simulate } from "./sim";
+import { baseline, beside, type Player, simulate } from "./sim";
 
 // A Monday, noon local time, so day and week boundaries are easy to reason about.
 const MON = new Date(2026, 0, 5, 12).getTime();
@@ -265,13 +265,24 @@ describe("problem book", () => {
 
 	it("collects slow answers too, ignores problems outside Normal, and treats 7 × 48 and 48 × 7 alike", () => {
 		expect([...buildDeck(m, [at(0, { rtMs: 9000 })]).items.values()][0].why).toBe("slow");
-		expect(buildDeck(m, [rec(makeQuestion("add", 340, 55), miss)]).items.size).toBe(0);
+		expect(buildDeck(m, [rec(makeQuestion("mul", 14, 35), miss)]).items.size).toBe(0);
 		expect(problemKey(makeQuestion("mul", 48, 7))).toBe(problemKey(q));
 		expect(problemKey(makeQuestion("sub", 48, 7))).not.toBe(problemKey(makeQuestion("sub", 7, 48)));
 	});
 
+	it("leaves out + and −, of which the same one hardly ever turns up again, and typos put right at once", () => {
+		for (const [op, a, b] of [["add", 48, 77], ["sub", 131, 48]] as const) expect(buildDeck(m, [rec(makeQuestion(op, a, b), { rtMs: 9000, ...miss })]).items.size).toBe(0);
+		expect(buildDeck(m, [rec(makeQuestion("div", 336, 7), miss)]).items.size).toBe(1);
+		// 336 typed as 335, the key beside it. Quickly put right it is a typo, slowly it is not.
+		const slip = { firstTryCorrect: false, wrong: [335], firstInputMs: 900 };
+		expect(buildDeck(m, [at(0, { ...slip, rtMs: 1900 })]).items.size).toBe(0);
+		expect(buildDeck(m, [at(0, { ...slip, rtMs: 4900 })]).items.size).toBe(1);
+		// Nor does it undo the clean answers so far: it counts as one.
+		expect(buildDeck(m, [at(0, miss), at(1), at(4, { ...slip, rtMs: 1900 }), at(11)]).items.size).toBe(0);
+	});
+
 	it("judges an old answer by the pace the user had then, not by how fast they are now", () => {
-		const usual = play(baseline, [0]).qs.filter((x) => x.solved && x.reliable && x.firstTryCorrect).slice(0, 40);
+		const usual = play(baseline, [0]).qs.filter((x) => (x.op === "mul" || x.op === "div") && x.solved && x.reliable && x.firstTryCorrect).slice(0, 40);
 		expect(usual).toHaveLength(40);
 		// Forty problems at a steady pace: twice the time on day 0, the present time on day 30.
 		const day = (n: number, factor: number) => usual.map((x, i) => ({ ...x, id: `${n}:${i}`, shownAt: addDays(MON, n) + DAY / 2 + i * 1000, rtMs: Math.round(factor * typicalMs(m, x)) }));
@@ -329,6 +340,17 @@ describe("coach", () => {
 		expect(recommend(c, p, { now, recent: [first] }).kind).toBe("builder");
 	});
 
+	it("does not take the clock away because of typos", () => {
+		// Three in ten typed one key off and put right at once: the answers were known.
+		const { ss, qs } = withStandard({ ...baseline, errorRate: () => 0 });
+		let n = 0;
+		const typed = qs.map((q) => (n++ % 10 < 3 ? { ...q, firstTryCorrect: false, wrong: [beside(q.answer)], firstInputMs: q.rtMs! - 600 } : q));
+		const c = buildCoach(typed, ss, { now, daysPerWeek: 5 });
+		expect(c.accuracy.value).toBe(1);
+		expect(c.leaks.every((l) => !l.n || l.accuracy === 1)).toBe(true);
+		expect(recommend(c, buildProfile(typed, ss, now), { now }).kind).toBe("builder");
+	});
+
 	it("does not get stuck on accuracy work for a player with an ordinary slip rate", () => {
 		// 10% slips is what typing fast on a phone looks like; the old rules sent this player to accuracy sessions for ever.
 		const { ss, qs } = withStandard({ ...baseline, errorRate: () => 0.1 });
@@ -368,61 +390,108 @@ describe("coach sessions", () => {
 		}
 	});
 
-	it("re-ask a miss after a few other questions, and stop once it is right", () => {
-		const s = new Sampler({ ...plan, repair: [] }, p, seeded(2), c.pace);
-		const asked: string[] = [];
-		const missed = s.next(0);
-		s.observe(rec(missed, { idx: 0, firstTryCorrect: false, wrong: [1] }));
-		for (let i = 1; i <= 30; i++) {
+	/** One × problem from the book, then nothing but additions without a carry: any other × is a follow-up. `answer` says how the nth × goes. */
+	const oneTimes = (answer: (nth: number, q: Question) => Partial<QuestionRecord>, seed: number, over: Partial<SessionPlan> = {}) => {
+		const only: SessionPlan = { ...plan, repair: [{ op: "mul", a: 12, b: 47 }], blockedFraction: 0, components: [{ skill: "deck", weight: 1e9, role: "repair" }, { skill: "n.add.0", weight: 1, role: "mixed" }], ...over };
+		const s = new Sampler(only, p, seeded(seed), c.pace);
+		const out: { i: number; q: Question }[] = [];
+		for (let i = 0; i < 60; i++) {
 			const q = s.next(i);
-			asked.push(problemKey(q));
-			s.observe(rec(q, { idx: i, rtMs: Math.round(typicalMs(c.pace, q)) }));
+			const clean = { idx: i, firstInputMs: 700, rtMs: Math.round(typicalMs(c.pace, q)) };
+			if (q.op === "mul") out.push({ i, q });
+			s.observe(rec(q, { ...clean, ...(q.op === "mul" ? answer(out.length, q) : {}) }));
 		}
-		const at = asked.indexOf(problemKey(missed)) + 1;
-		expect(at).toBeGreaterThanOrEqual(4);
-		expect(at).toBeLessThanOrEqual(8);
-		expect(asked.filter((k) => k === problemKey(missed))).toHaveLength(1);
+		return out;
+	};
+	const missed = (q: Question): Partial<QuestionRecord> => ({ firstTryCorrect: false, wrong: [q.answer + 10] });
+
+	it("follow a miss with a different problem of the same type, about as hard, and stop once one is right", () => {
+		for (let seed = 1; seed <= 20; seed++) {
+			const all = oneTimes((_, q) => missed(q), seed);
+			// The miss and three more, each four to six questions after the last, and never one twice.
+			expect(all).toHaveLength(4);
+			expect(new Set(all.map((x) => problemKey(x.q))).size).toBe(4);
+			all.slice(1).forEach((x, k) => expect(x.i - all[k].i).toSatisfy((gap: number) => gap >= 4 && gap <= 6));
+			for (const { q } of all) {
+				expect(bucketOf(q.op, q.a, q.b)).toBe("n.mul.12");
+				expect(Math.abs(Math.log(typicalMs(c.pace, q) / typicalMs(c.pace, all[0].q)))).toBeLessThan(0.15);
+			}
+			expect(oneTimes((nth, q) => (nth === 1 ? missed(q) : {}), seed)).toHaveLength(2);
+			// So does an answer that was right but took much too long.
+			expect(oneTimes((nth, q) => (nth === 1 ? { rtMs: Math.round(2 * typicalMs(c.pace, q)) } : {}), seed)).toHaveLength(2);
+			expect(oneTimes(() => ({}), seed)).toHaveLength(1);
+			// The old rule, which only simulations ask for: the very same problem.
+			const same = oneTimes((_, q) => missed(q), seed, { followUp: "same" });
+			expect(same).toHaveLength(4);
+			expect(new Set(same.map((x) => problemKey(x.q))).size).toBe(1);
+		}
 	});
 
-	it("can bring another problem of the same type in place of the exact one, which only simulations ask for", () => {
-		// One × problem from the book, then only additions without a carry: any other × is a re-ask.
-		const book = makeQuestion("mul", 12, 47);
-		const only: SessionPlan = { ...plan, repair: [book], blockedFraction: 0, components: [{ skill: "deck", weight: 1e9, role: "repair" }, { skill: "n.add.0", weight: 1, role: "mixed" }] };
-		const times = (sibling: SessionPlan["sibling"], missed: (nth: number) => boolean, seed: number) => {
-			const s = new Sampler({ ...only, sibling }, p, seeded(seed), c.pace);
-			const out: { i: number; q: Question }[] = [];
-			for (let i = 0; i < 60; i++) {
-				const q = s.next(i);
-				const wrong = q.op === "mul" && missed(out.length);
-				if (q.op === "mul") out.push({ i, q });
-				s.observe(rec(q, { idx: i, rtMs: Math.round(typicalMs(c.pace, q)), ...(wrong ? { firstTryCorrect: false, wrong: [1] } : {}) }));
-			}
-			return out;
-		};
-		const always = () => true;
-		const first = (nth: number) => nth === 0;
-		const distinct = (xs: { q: Question }[]) => new Set(xs.map((x) => problemKey(x.q))).size;
+	it("follow nothing up after a typo that was put right at once", () => {
+		// 564 typed as 565: the key next to it. 574 is a carry gone wrong.
+		const slip = (wrong: number, fix: number): Partial<QuestionRecord> => ({ firstTryCorrect: false, wrong: [wrong], firstInputMs: 1000, rtMs: 1000 + fix });
 		for (let seed = 1; seed <= 20; seed++) {
-			for (const [sibling, different] of [[undefined, 1], [{ retest: ["mul"] }, 4], [{ retest: ["add", "sub", "div"] }, 1]] as [SessionPlan["sibling"], number][]) {
-				const xs = times(sibling, always, seed);
-				// The miss and three re-asks, whichever kind they are, each four to six questions after the last.
-				expect(xs).toHaveLength(4);
-				expect(distinct(xs)).toBe(different);
-				expect(xs[0].q.text).toBe(book.text);
-				xs.slice(1).forEach((x, k) => expect(x.i - xs[k].i).toSatisfy((gap: number) => gap >= 4 && gap <= 6));
-				for (const { q } of xs) {
-					expect(bucketOf(q.op, q.a, q.b)).toBe("n.mul.12");
-					expect(Math.abs(Math.log(typicalMs(c.pace, q) / typicalMs(c.pace, book)))).toBeLessThan(0.15);
-				}
-				// Once it is right, it stops.
-				expect(times(sibling, first, seed)).toHaveLength(2);
-			}
-			// The book, and only for the operations named.
-			const [swapped] = times({ repair: ["mul"] }, () => false, seed);
-			expect(problemKey(swapped.q)).not.toBe(problemKey(book));
-			expect(bucketOf(swapped.q.op, swapped.q.a, swapped.q.b)).toBe("n.mul.12");
-			expect(times({ repair: ["add", "sub"] }, () => false, seed)[0].q.text).toBe(book.text);
+			expect(oneTimes((_, q) => slip(q.answer + 1, 900), seed)).toHaveLength(1);
+			expect(oneTimes((nth, q) => (nth === 1 ? slip(q.answer + 1, 4000) : {}), seed)).toHaveLength(2);
+			expect(oneTimes((nth, q) => (nth === 1 ? slip(q.answer + 10, 900) : {}), seed)).toHaveLength(2);
 		}
+	});
+
+	it("never ask the same problem twice in one session, however much goes wrong", () => {
+		for (const kind of ["builder", "method"] as const) {
+			const of = recommend(c, p, { now, kind });
+			for (let seed = 1; seed <= 30; seed++) {
+				const s = new Sampler(of, p, seeded(seed), c.pace);
+				const rng = seeded(1000 + seed);
+				const keys: string[] = [];
+				for (let i = 0; i < 80; i++) {
+					const q = s.next(i);
+					keys.push(problemKey(q));
+					s.observe(rec(q, { idx: i, rtMs: Math.round(typicalMs(c.pace, q)), ...(rng() < 0.5 ? missed(q) : {}) }));
+				}
+				expect(new Set(keys).size).toBe(keys.length);
+			}
+		}
+	});
+
+	it("ask nothing again that was asked earlier today, not even when a session is played again, unless a type runs out", () => {
+		const game = (of: SessionPlan, seed: number, today: Iterable<string>) => {
+			const s = new Sampler(of, p, seeded(seed), c.pace, today);
+			const rng = seeded(500 + seed);
+			return Array.from({ length: 48 }, (_, i) => {
+				const q = s.next(i);
+				s.observe(rec(q, { idx: i, rtMs: Math.round(typicalMs(c.pace, q)), ...(rng() < 0.3 ? missed(q) : {}) }));
+				return problemKey(q);
+			});
+		};
+		const book = plan.repair!.map((r) => problemKey(r));
+		for (let seed = 1; seed <= 10; seed++) {
+			const first = game(plan, seed, []);
+			expect(first.filter((k) => book.includes(k)).length).toBeGreaterThan(0);
+			const second = game(plan, seed + 100, first);
+			expect(second.filter((k) => first.includes(k))).toEqual([]);
+			// One type with 88 problems: the third game has to use some again, but never one twice in the same game.
+			const narrow: SessionPlan = { ...plan, repair: [], components: [{ skill: "n.mul.12", weight: 1, role: "focus" }] };
+			const a = game(narrow, seed, []);
+			const b = game(narrow, seed + 100, a);
+			const d = game(narrow, seed + 200, [...a, ...b]);
+			for (const keys of [a, b, d]) expect(new Set(keys).size).toBe(48);
+			expect(new Set([...a, ...b]).size).toBeGreaterThan(80);
+			expect(d.every((k) => k.startsWith("mul:12:"))).toBe(true);
+		}
+		// Today's problems are the coach's to know.
+		const last = qs.filter((x) => startOfDay(x.shownAt) === startOfDay(qs[qs.length - 1].shownAt));
+		const evening = buildCoach(qs, ss, { now: qs[qs.length - 1].shownAt + 1000, daysPerWeek: 5 });
+		expect(evening.today.problems).toEqual(new Set(last.map(problemKey)));
+		expect(c.today.problems.size).toBe(0);
+	});
+
+	it("bring back at most five problems from earlier days, all × or ÷", () => {
+		expect(c.due.length).toBeGreaterThan(5);
+		expect(plan.repair).toHaveLength(5);
+		expect(plan.repair!.every((x) => x.op === "mul" || x.op === "div")).toBe(true);
+		expect(plan.reasons.join(" ")).toMatch(/5 problems from earlier days that you missed or were slow on come back, all of them × or ÷/);
+		expect(plan.reasons.join(" ")).toMatch(/a different question of the same type/);
 	});
 
 	it("move the pace target until about two in three are beaten", () => {
@@ -451,7 +520,7 @@ describe("coach sessions", () => {
 		const s = new Sampler(plan, p, seeded(9), c.pace);
 		const records = Array.from({ length: 30 }, (_, i) => {
 			const q = s.next(i);
-			const r = rec(q, { id: `s:${i}`, sessionId: "s", idx: i, shownAt: now + i * 2000, targetMs: q.targetMs, rtMs: 1200, ...(i === 3 ? { firstTryCorrect: false, wrong: [1] } : {}) });
+			const r = rec(q, { id: `s:${i}`, sessionId: "s", idx: i, shownAt: now + i * 2000, targetMs: q.targetMs, rtMs: 1200, ...(i === 3 ? { firstTryCorrect: false, wrong: [1] } : i === 5 ? { firstTryCorrect: false, wrong: [beside(q.answer)], firstInputMs: 600 } : {}) });
 			s.observe(r);
 			return r;
 		});
@@ -460,6 +529,7 @@ describe("coach sessions", () => {
 		const text = coachInsights(after, session, records, [...qs, ...records], [...ss, session]).map((i) => i.text).join(" ");
 		expect(text).toMatch(/Projected Normal score \d+/);
 		expect(text).toMatch(/Beat the pace on \d+ of 30/);
-		expect(text).toMatch(/1 missed, 1 put right/);
+		expect(text).toMatch(/1 missed\. The next question of the same type was right\./);
+		expect(text).toMatch(/1 typo put right at once\. It does not count/);
 	});
 });

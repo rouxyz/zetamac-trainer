@@ -27,6 +27,11 @@ export function withWeakness(
 	};
 }
 
+/** A wrong answer two out in its last digit. Never the key next to the right one, so never taken for a typo. */
+export const wrongFor = (answer: number) => (Math.abs(answer) % 10 >= 8 ? answer - 2 * Math.sign(answer) : answer + 2 * (Math.sign(answer) || 1));
+/** The answer typed with the key beside its last digit. */
+export const beside = (answer: number) => Math.sign(answer || 1) * (Math.floor(Math.abs(answer) / 10) * 10 + [8, 2, 1, 2, 5, 4, 5, 8, 7, 8][Math.abs(answer) % 10]);
+
 let counter = 0;
 
 /** Simulate one session; returns records like the real game would save. */
@@ -66,7 +71,7 @@ export function simulate(
 			text: q.text,
 			skills: q.skills,
 			difficulty: q.difficulty,
-			wrong: wrongFirst ? [q.answer + 1] : [],
+			wrong: wrongFirst ? [wrongFor(q.answer)] : [],
 			userAnswer: q.answer,
 			solved: true,
 			firstTryCorrect: !wrongFirst,

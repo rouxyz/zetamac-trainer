@@ -7,6 +7,7 @@ import { linearFit, median, quantile, wilson } from "../core/stats";
 import type { Op, QuestionRecord, SessionRecord } from "../core/types";
 import { fitPace, logMs, type PaceModel, typicalMs } from "./pace";
 import { INITIAL_RATING, type Rating, srtScore, updateRating } from "./rating";
+import { isMiss } from "./typo";
 
 export const MIN_OBS = 15; // below this a skill is "not enough data"
 export const STRONG_MIN_OBS = 25;
@@ -219,8 +220,10 @@ export function buildProfile(
 			if (q.firstTryCorrect) rts.push(q.rtMs!);
 		}
 		const resid = timed && q.firstTryCorrect ? Math.log(q.rtMs!) - (speed.a + speed.b * q.difficulty) : null;
+		// A typo put right at once was known. Its time stays out of the speed figures, as after any wrong first try.
+		const known = !isMiss(q);
 		// Unreliable timing: still informative about accuracy; score as slow.
-		const score = timed ? srtScore(q.firstTryCorrect, q.rtMs!) : q.firstTryCorrect ? 0.1 : -0.1;
+		const score = timed ? srtScore(known, q.rtMs!) : known ? 0.1 : -0.1;
 		const weight = fatigueSessions.has(q.sessionId) ? FATIGUE_WEIGHT : 1;
 		global = updateRating(global, q.difficulty, score, weight);
 		for (const key of q.skills) {
@@ -229,7 +232,7 @@ export function buildProfile(
 			s.obs.push({
 				t: q.shownAt,
 				session: q.sessionId,
-				correct: q.firstTryCorrect,
+				correct: known,
 				resid,
 				fair: resid === null ? null : logMs(q) - Math.log(typicalMs(pace, q)),
 				rtMs: timed && q.firstTryCorrect ? q.rtMs : null,
@@ -241,7 +244,7 @@ export function buildProfile(
 			let t = sessionTally.get(key);
 			if (!t) sessionTally.set(key, (t = { n: 0, correct: 0, resid: [] }));
 			t.n++;
-			if (q.firstTryCorrect) t.correct++;
+			if (known) t.correct++;
 			if (resid !== null) t.resid.push(resid);
 		}
 	}

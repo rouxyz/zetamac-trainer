@@ -5,15 +5,16 @@
 import { BUCKETS, bucketOf, bucketQuestion, familyOf } from "../src/core/buckets";
 import { NORMAL, randInt, type Rng, seeded, standardSource } from "../src/core/generate";
 import { median, wilson } from "../src/core/stats";
-import type { Op, PlanComponent, QuestionRecord, SessionPlan, SessionRecord } from "../src/core/types";
+import type { PlanComponent, QuestionRecord, SessionPlan, SessionRecord } from "../src/core/types";
 import { type Coach, isStandardGame, recommend } from "../src/engine/coach";
-import { buildDeck, dueItems } from "../src/engine/deck";
+import { buildDeck, dueItems, problemKey } from "../src/engine/deck";
 import { findLeaks } from "../src/engine/leaks";
 import { fitPace, normalGameMs, timedAnswers } from "../src/engine/pace";
 import { needsCalibration } from "../src/engine/planner";
 import { buildProfile, type Profile } from "../src/engine/profile";
 import { Sampler } from "../src/engine/sampler";
 import { addDays, DAILY_DOSE, formNow, MIN_ANSWERS, startOfDay, untimedSessions } from "../src/engine/trajectory";
+import { isMiss } from "../src/engine/typo";
 import { type Learner, learnerFor, type Person, playSession } from "./learner";
 
 /** Monday 5 January 2026, midday, local time. */
@@ -30,7 +31,7 @@ export interface Policy {
 	change?: (plan: SessionPlan, rng: Rng) => SessionPlan;
 }
 
-const without = (plan: SessionPlan, ...keys: ("retest" | "paceFactor" | "repair")[]): SessionPlan => {
+const without = (plan: SessionPlan, ...keys: ("followUp" | "paceFactor" | "repair")[]): SessionPlan => {
 	const p = { ...plan };
 	for (const k of keys) delete p[k];
 	if (keys.includes("repair")) p.components = p.components.filter((c) => c.role !== "repair");
@@ -61,30 +62,22 @@ const blindFocus = (plan: SessionPlan, rng: Rng): SessionPlan => {
 	};
 };
 
-const EVERY: readonly Op[] = ["add", "sub", "mul", "div"];
-/** Re-asks are another problem of the same type, and so are problems from the book for the operations in `repair`. */
-const siblings = (plan: SessionPlan, repair: readonly Op[]): SessionPlan => ({ ...plan, sibling: { retest: EVERY, repair } });
-
 export const POLICIES: readonly Policy[] = [
 	{ key: "plain", label: "Plain Normal games", source: "normal" },
 	{ key: "coach", label: "Coach as it is" },
-	{ key: "noRetest", label: "Coach without re-tests", change: (p) => without(p, "retest") },
+	{ key: "noFollowUp", label: "Coach without follow-ups", change: (p) => without(p, "followUp") },
 	{ key: "noPace", label: "Coach without the pace bar", change: (p) => without(p, "paceFactor") },
 	{ key: "noMethods", label: "Coach without methods", noMethods: true },
 	{ key: "noBook", label: "Coach without the problem book", change: (p) => without(p, "repair") },
 	{ key: "noFocus", label: "Coach without targeting", change: (p) => lessFocus(p, 1) },
 	{ key: "halfFocus", label: "Coach with half the targeting", change: (p) => lessFocus(p, 0.5) },
 	{ key: "blindFocus", label: "Coach targeting types at random", change: blindFocus },
-	{ key: "onlyFocus", label: "Targeting alone, nothing else", noMethods: true, change: (p) => without(p, "retest", "paceFactor", "repair") },
+	{ key: "onlyFocus", label: "Targeting alone, nothing else", noMethods: true, change: (p) => without(p, "followUp", "paceFactor", "repair") },
 	// Added after the planned results: the two parts that each cost a little, taken out together.
 	{ key: "helpersOnly", label: "Coach without targeting or book (added)", change: (p) => lessFocus(without(p, "repair"), 1) },
 	{ key: "best", label: "Greedy chooser (knows the true speeds)", source: "best" },
-	// Added later still: another problem of the same type in place of the very same one. Sessions take × and ÷ from
-	// the book first and hardly ever get to + and −, so the last of these plays almost exactly like the first. Only the
-	// exact problem clears the book, so in the second the same problems stay due and lend their types again and again.
-	{ key: "sibling", label: "Re-asks: another problem of the type", change: (p) => siblings(p, []) },
-	{ key: "siblingBook", label: "Re-asks and book: another of the type", change: (p) => siblings(p, EVERY) },
-	{ key: "siblingNotTimes", label: "Re-asks, and + − from the book: another", change: (p) => siblings(p, ["add", "sub"]) },
+	// The rule up to version 1.9.1. Everything in ADAPTIVE_ENGINE.md §6.5 but its last part was run with it.
+	{ key: "sameAgain", label: "Coach asking the very same problem again", change: (p) => (p.followUp ? { ...p, followUp: "same" } : p) },
 ];
 export const policy = (key: string): Policy => {
 	const p = POLICIES.find((x) => x.key === key);
@@ -103,9 +96,9 @@ export function quickCoach(qs: readonly QuestionRecord[], sessions: readonly Ses
 	const form = timedAnswers(qs).length >= MIN_ANSWERS ? formNow(pace, qs, untimed) : null;
 	const attempted = qs.filter((q) => q.solved || q.wrong.length > 0);
 	const last = attempted.filter((q) => bucketOf(q.op, q.a, q.b) !== null).slice(-100);
-	const right = last.filter((q) => q.firstTryCorrect).length;
+	const right = last.filter((q) => !isMiss(q)).length;
 	const deck = buildDeck(pace, qs);
-	const today = attempted.filter((q) => q.shownAt >= startOfDay(now)).length;
+	const today = attempted.filter((q) => q.shownAt >= startOfDay(now));
 
 	const game = sessions.filter(isStandardGame).reduce((a, s) => Math.max(a, s.endedAt), 0);
 	const since = attempted.filter((q) => q.shownAt > game).length;
@@ -117,7 +110,7 @@ export function quickCoach(qs: readonly QuestionRecord[], sessions: readonly Ses
 		leaks: findLeaks(pace, qs, untimed, form ? 120_000 / form.mid : normalGameMs(pace), now),
 		deck,
 		due: dueItems(deck, now),
-		today: { answers: today, dose: DAILY_DOSE, done: today >= DAILY_DOSE },
+		today: { answers: today.length, dose: DAILY_DOSE, done: today.length >= DAILY_DOSE, problems: new Set(today.map(problemKey)) },
 		accuracy: { value: right / last.length, hi: wilson(right, last.length).hi, n: last.length },
 		checkpoint: due ? "due" : null,
 	};
@@ -175,7 +168,7 @@ export function train(who: Person, how: Policy, opts: { days?: number; minutes?:
 		if (plan.kind === "method" && how.noMethods) plan = recommend(coach, profile, { now: t, recent, kind: "builder" });
 		if (how.change) plan = how.change(plan, rng);
 		recent = [plan, ...recent].slice(0, 4);
-		const sampler = new Sampler(plan, profile, rng, coach.pace);
+		const sampler = new Sampler(plan, profile, rng, coach.pace, coach.today.problems);
 		return playSession(learner, { start: t, mode: "adaptive", label: plan.title, durationSec: plan.durationSec, questionLimit: plan.questionCount, plan, settings: null, coached: !how.noMethods, next: (i) => sampler.next(i), observe: (r) => sampler.observe(r) });
 	};
 

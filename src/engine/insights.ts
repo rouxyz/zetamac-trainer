@@ -7,9 +7,9 @@ import { OP_LABEL, skillLabel } from "../core/skills";
 import { fmtPct, fmtSec, median } from "../core/stats";
 import type { Op, QuestionRecord, SessionRecord } from "../core/types";
 import type { Coach } from "./coach";
-import { problemKey } from "./deck";
 import { buildProfile, type Profile, STATUS_LABEL } from "./profile";
 import { formNow, untimedSessions } from "./trajectory";
+import { isMiss, isTypo } from "./typo";
 
 export interface Insight {
 	tone: "up" | "down" | "flat" | "info";
@@ -208,7 +208,7 @@ export function sessionReport(
 	return { headline, insights, stats: st, comparable: comparable.length };
 }
 
-/** What this session did to the forecast, the pace target and the problem book. */
+/** What this session did to the forecast and the pace target, and how the misses went the next time their type came up. */
 export function coachInsights(c: Coach, session: SessionRecord, records: readonly QuestionRecord[], all: readonly QuestionRecord[], sessions: readonly SessionRecord[]): Insight[] {
 	const out: Insight[] = [];
 	const t = c.trajectory;
@@ -224,15 +224,24 @@ export function coachInsights(c: Coach, session: SessionRecord, records: readonl
 		const beat = paced.filter((r) => r.firstTryCorrect && r.rtMs !== null && r.rtMs <= r.targetMs!).length;
 		out.push({ tone: "info", text: `Beat the pace on ${beat} of ${paced.length}. It tightens when you beat it and eases when you don't.` });
 	}
-	if (session.plan?.retest) {
-		const missed = new Map<string, boolean>();
-		for (const r of records) {
-			const k = problemKey(r);
-			if (missed.has(k)) missed.set(k, r.firstTryCorrect);
-			else if (!r.firstTryCorrect) missed.set(k, false);
-		}
-		const fixed = [...missed.values()].filter(Boolean).length;
-		if (missed.size) out.push({ tone: "info", text: `${missed.size} missed, ${fixed} put right later in the session. All of them come back on another day.` });
+	if (session.plan?.followUp) {
+		const answered = records.filter((r) => r.solved || r.wrong.length > 0);
+		const missed = answered.filter(isMiss);
+		const type = (r: QuestionRecord) => bucketOf(r.op, r.a, r.b);
+		// Whether it went better the next time that type came up, which is what a follow-up is for.
+		const next = missed.flatMap((m) => answered.find((r) => r.idx > m.idx && type(r) === type(m)) ?? []);
+		const right = next.filter((r) => !isMiss(r)).length;
+		if (missed.length)
+			out.push({
+				tone: "info",
+				text: [
+					`${missed.length} missed.`,
+					next.length === 1 ? `The next question of the same type was ${right ? "right" : "missed as well"}.` : next.length ? `The next question of the same type was right ${right} ${right === 1 ? "time" : "times"} out of ${next.length}.` : "",
+					missed.some((r) => r.op === "mul" || r.op === "div") ? "Missed × and ÷ problems come back on another day." : "",
+				].filter(Boolean).join(" "),
+			});
+		const typos = answered.filter(isTypo).length;
+		if (typos) out.push({ tone: "info", text: typos === 1 ? "1 typo put right at once. It does not count as something to practise." : `${typos} typos put right at once. They do not count as something to practise.` });
 	}
 	return out;
 }

@@ -120,7 +120,7 @@ function describeTarget(plan: SessionPlan): string {
 }
 
 function skillName(key: string): string {
-	return key === "deck" ? "Problems you missed or were slow on" : (bucket(key)?.label ?? skillLabel(key));
+	return key === "deck" ? "× and ÷ problems you missed or were slow on" : (bucket(key)?.label ?? skillLabel(key));
 }
 
 function profileSection(p: Profile): HTMLElement[] {
@@ -132,7 +132,7 @@ function profileSection(p: Profile): HTMLElement[] {
 		h(
 			"p",
 			{ class: "small muted" },
-			`${p.totalObs} answers analysed. Accuracy and median use your last 60 answers per skill. "Speed" compares your median with your usual time for problems of the same difficulty (1.00× = typical). Skills need 15+ answers before they are assessed.`,
+			`${p.totalObs} answers analysed. Accuracy and median use your last 60 answers per skill. "Speed" compares your median with your usual time for problems of the same difficulty (1.00× = typical). Skills need 15+ answers before they are assessed. A typo you put right at once counts as right.`,
 		),
 		skillTable(primary),
 		families.length ? h("details", { style: "margin-top:12px" }, h("summary", null, `Times tables, divisors and other patterns (${families.length})`), skillTable(families)) : h("span"),

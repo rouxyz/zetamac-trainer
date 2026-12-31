@@ -4,8 +4,8 @@
 import { describe, expect, it } from "vitest";
 import { account, byAssumption, difference, type Pair, regress, type Row, slopes, verdict } from "../scripts/compare-coach";
 import { NORMAL, seeded, standardSource } from "../src/core/generate";
-import type { SessionPlan } from "../src/core/types";
-import { buildCoach, recommend } from "../src/engine/coach";
+import type { SessionPlan, SessionRecord } from "../src/core/types";
+import { buildCoach, FROM_BOOK, recommend } from "../src/engine/coach";
 import { problemKey } from "../src/engine/deck";
 import { buildProfile } from "../src/engine/profile";
 import { ASSUMED, type Assumptions, Learner, person, type Person, playSession, REALISTIC } from "./learner";
@@ -44,12 +44,14 @@ describe("simulated learner", () => {
 		expect(n.traits).toEqual(person(7).traits);
 	});
 
-	it("reacts to what is on screen, so the pace bar and re-tests change nothing in plain games", () => {
+	it("reacts to what is on screen, so the pace bar changes nothing in plain games, nor repeats where there are none", () => {
 		const p = person(11, "neutral");
 		const run = (a: Partial<Assumptions>, key: string) => train(having(p, a), policy(key), { days: 12, minutes: 5, daysPerWeek: 5 }).after;
 		expect(run({ paceValue: 0.67, hurry: 1 }, "plain")).toBe(run({ paceValue: 1.5 }, "plain"));
 		expect(run({ paceValue: 1.5 }, "coach")).toBeGreaterThan(run({ paceValue: 0.67 }, "coach"));
-		expect(run({ repeatValue: 4 }, "coach")).toBeGreaterThan(run({ repeatValue: 0.25 }, "coach"));
+		// The coach repeats nothing. Only in the plain games in between does a problem come up twice, by chance.
+		expect(Math.abs(run({ repeatValue: 4 }, "coach") - run({ repeatValue: 0.25 }, "coach"))).toBeLessThan(0.02);
+		expect(run({ repeatValue: 4 }, "sameAgain")).toBeGreaterThan(run({ repeatValue: 0.25 }, "sameAgain") + 0.2);
 		expect(run({ methodGain: 0.3, methodUptake: 0.3 }, "coach")).toBeGreaterThan(run({ methodDip: 0.4, methodUptake: 0.3 }, "coach"));
 		expect(run({ methodGain: -0.1, methodUptake: 0.3 }, "coach")).toBeLessThan(run({ methodUptake: 0.3 }, "coach"));
 	});
@@ -86,37 +88,30 @@ describe("simulated programme", () => {
 		const p = person(5);
 		const played = (key: string) => train(p, policy(key), { days: 5, minutes: 10, daysPerWeek: 5 });
 		const plans = (key: string) => played(key).sessions.flatMap((s) => (s.plan && s.mode === "adaptive" ? [s.plan] : []));
-		expect(plans("noPace").every((x) => x.paceFactor === undefined && x.retest)).toBe(true);
-		expect(plans("noRetest").every((x) => !x.retest && (x.paceFactor !== undefined) === (x.kind === "builder"))).toBe(true);
-		expect(plans("noMethods").every((x) => x.kind === "builder" && x.retest)).toBe(true);
+		expect(plans("noPace").every((x) => x.paceFactor === undefined && x.followUp === "type")).toBe(true);
+		expect(plans("noFollowUp").every((x) => !x.followUp && (x.paceFactor !== undefined) === (x.kind === "builder"))).toBe(true);
+		expect(plans("noMethods").every((x) => x.kind === "builder" && x.followUp === "type")).toBe(true);
 		expect(plans("noBook").every((x) => !x.repair && x.components.every((c) => c.skill !== "deck"))).toBe(true);
 		expect(plans("noFocus").every((x) => x.components.every((c) => c.role === "mixed" || c.role === "repair"))).toBe(true);
 		for (const key of ["noFocus", "halfFocus", "blindFocus"]) for (const x of plans(key)) expect(x.components.reduce((a, c) => a + c.weight, 0)).toBeCloseTo(1, 6);
 	});
 
-	it("asks the very same problem again only where a variant says so", () => {
+	it("never asks one problem twice in a session, unless a variant brings back the old rule", () => {
 		const p = person(5);
 		const played = (key: string) => {
 			const r = train(p, policy(key), { days: 5, minutes: 10, daysPerWeek: 5 });
-			const builders = r.sessions.filter((s) => s.plan?.kind === "builder");
-			let again = 0;
-			let book = 0;
-			for (const s of builders) {
-				const keys = r.questions.filter((q) => q.sessionId === s.id).map(problemKey);
-				again += keys.length - new Set(keys).size;
-				book += s.plan!.repair!.filter((x) => keys.includes(problemKey(x))).length;
-			}
-			return { again: again / builders.length, book: book / builders.length };
+			const coached = r.sessions.filter((s) => s.plan?.followUp);
+			const builders = coached.filter((s) => s.plan!.kind === "builder");
+			const keys = (s: SessionRecord) => r.questions.filter((q) => q.sessionId === s.id).map(problemKey);
+			const again = coached.reduce((n, s) => n + keys(s).length - new Set(keys(s)).size, 0);
+			const book = builders.map((s) => s.plan!.repair!.filter((x) => keys(s).includes(problemKey(x))).length);
+			return { again: again / coached.length, book };
 		};
 		const coach = played("coach");
-		expect(coach.again).toBeGreaterThan(3);
-		expect(coach.book).toBeGreaterThan(3);
-		for (const key of ["sibling", "siblingBook", "siblingNotTimes"]) {
-			const variant = played(key);
-			expect(variant.again, key).toBeLessThan(0.5);
-			if (key === "siblingBook") expect(variant.book, key).toBeLessThan(0.5);
-			else expect(variant.book, key).toBeGreaterThan(3);
-		}
+		expect(coach.again).toBe(0);
+		expect(Math.max(...coach.book)).toBeLessThanOrEqual(FROM_BOOK);
+		expect(coach.book.reduce((a, n) => a + n, 0) / coach.book.length).toBeGreaterThan(2);
+		expect(played("sameAgain").again).toBeGreaterThan(3);
 	});
 });
 

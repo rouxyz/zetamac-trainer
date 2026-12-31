@@ -11,6 +11,7 @@ import type { GameSettings, QuestionRecord, SessionRecord } from "../core/types"
 import type { DeckItem } from "../engine/deck";
 import { CALIBRATION_MIN_OBS, estimate, needsCalibration } from "../engine/planner";
 import type { Profile } from "../engine/profile";
+import { isMiss } from "../engine/typo";
 import { h } from "./dom";
 import { type GameConfig, standardConfig, startGame } from "./play";
 import { store } from "./store";
@@ -116,11 +117,11 @@ interface Look {
 export function worthALook(records: readonly QuestionRecord[], limit = 2): Look[] {
 	const usual = median(records.flatMap((r) => (r.reliable && r.firstTryCorrect && r.rtMs !== null ? [r.rtMs] : [])));
 	return records
-		.filter((r) => r.reliable && r.rtMs !== null && (!r.firstTryCorrect || r.rtMs >= 1.4 * usual))
-		.sort((x, y) => Number(x.firstTryCorrect) - Number(y.firstTryCorrect) || y.rtMs! - x.rtMs!)
+		.filter((r) => r.reliable && r.rtMs !== null && (isMiss(r) || r.rtMs >= 1.4 * usual))
+		.sort((x, y) => Number(isMiss(y)) - Number(isMiss(x)) || y.rtMs! - x.rtMs!)
 		.flatMap((r) => {
 			const step = firstStep(r.op, r.a, r.b);
-			return step ? [{ text: r.text, note: `${r.firstTryCorrect ? "" : "wrong first, "}${fmtSec(r.rtMs!)}`, step }] : [];
+			return step ? [{ text: r.text, note: `${isMiss(r) ? "wrong first, " : ""}${fmtSec(r.rtMs!)}`, step }] : [];
 		})
 		.slice(0, limit);
 }
