@@ -143,7 +143,7 @@ export async function renderHome(root: HTMLElement): Promise<void> {
 	}
 	mount(
 		summary,
-		starting ? fromLastTime(d.coach.due) : null,
+		starting ? fromLastTime(d.questions) : null,
 		t
 			? [
 					h("div", { class: "spread" }, h("h2", null, "Your progress"), h("a", { class: "link small", href: "#/progress" }, "See all")),

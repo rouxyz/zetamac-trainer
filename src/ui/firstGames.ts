@@ -5,12 +5,11 @@
 
 import { NORMAL, PRESETS } from "../core/generate";
 import { firstStep } from "../core/methods";
-import { makeQuestion } from "../core/skills";
 import { fmtSec, median } from "../core/stats";
 import type { GameSettings, QuestionRecord, SessionRecord } from "../core/types";
-import type { DeckItem } from "../engine/deck";
 import { CALIBRATION_MIN_OBS, estimate, needsCalibration } from "../engine/planner";
 import type { Profile } from "../engine/profile";
+import { startOfDay } from "../engine/trajectory";
 import { isMiss } from "../engine/typo";
 import { h } from "./dom";
 import { type GameConfig, standardConfig, startGame } from "./play";
@@ -113,15 +112,17 @@ interface Look {
 	step: string;
 }
 
+const missedOrTime = (r: QuestionRecord) => `${isMiss(r) ? "wrong first, " : ""}${fmtSec(r.rtMs!)}`;
+
 /** The misses and the slowest answers that have a quicker first step, misses first. */
-export function worthALook(records: readonly QuestionRecord[], limit = 2): Look[] {
+export function worthALook(records: readonly QuestionRecord[], note = missedOrTime, limit = 2): Look[] {
 	const usual = median(records.flatMap((r) => (r.reliable && r.firstTryCorrect && r.rtMs !== null ? [r.rtMs] : [])));
 	return records
 		.filter((r) => r.reliable && r.rtMs !== null && (isMiss(r) || r.rtMs >= 1.4 * usual))
 		.sort((x, y) => Number(isMiss(y)) - Number(isMiss(x)) || y.rtMs! - x.rtMs!)
 		.flatMap((r) => {
 			const step = firstStep(r.op, r.a, r.b);
-			return step ? [{ text: r.text, note: `${isMiss(r) ? "wrong first, " : ""}${fmtSec(r.rtMs!)}`, step }] : [];
+			return step ? [{ text: r.text, note: note(r), step }] : [];
 		})
 		.slice(0, limit);
 }
@@ -134,11 +135,16 @@ export function lookSection(records: readonly QuestionRecord[]): HTMLElement[] {
 	return looks.length ? [h("h2", null, "Worth a second look"), lookRows(looks)] : [];
 }
 
-/** On a later day, before the coach is there to bring them back itself: problems from the problem book. */
-export function fromLastTime(due: readonly DeckItem[], limit = 2): HTMLElement[] {
-	const looks = due.flatMap((i): Look[] => {
-		const step = firstStep(i.op, i.a, i.b);
-		return step ? [{ text: makeQuestion(i.op, i.a, i.b).text, note: i.why === "wrong" ? "wrong last time" : "slow last time", step }] : [];
-	});
-	return looks.length ? [h("h2", null, "From last time"), lookRows(looks.slice(0, limit))] : [];
+/** The same for the last day before today on which anything was played. `questions` in time order. */
+export function worthALookFromLastTime(questions: readonly QuestionRecord[], now: number): Look[] {
+	const before = questions.filter((q) => q.shownAt < startOfDay(now));
+	if (!before.length) return [];
+	const day = startOfDay(before[before.length - 1].shownAt);
+	return worthALook(before.filter((q) => q.shownAt >= day), (r) => (isMiss(r) ? "wrong last time" : "slow last time"));
+}
+
+/** For home, until the coach has enough answers to choose what to practise. Tips, not repeats, so for all four operations. */
+export function fromLastTime(questions: readonly QuestionRecord[], now = Date.now()): HTMLElement[] {
+	const looks = worthALookFromLastTime(questions, now);
+	return looks.length ? [h("h2", null, "From last time"), lookRows(looks)] : [];
 }

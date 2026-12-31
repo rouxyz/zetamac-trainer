@@ -308,7 +308,8 @@ test("a coach session shows a pace bar and a first step after a miss, and then a
 			await expect(page.locator(".g-hint")).not.toContainText(String(ans));
 			await input.fill("");
 		} else if (missed >= 0 && i === missed + 1) {
-			// The key beside the right one, put right in the same breath.
+			// The key beside the right one, put right in the same breath. Not before the question has been painted: then there is no time to go by.
+			await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 			await input.evaluate((el, tries) => {
 				for (const x of tries) {
 					(el as HTMLInputElement).value = x;

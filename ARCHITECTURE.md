@@ -98,7 +98,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 People arriving from a link in another app decide within seconds, so `ui/firstGames.ts` changes the home and results screens until the coach is ready. `docs/first-visit/` has the reasons, with screenshots from before and after.
 
 - **A short game first.** Until any game longer than 30 seconds has been finished, home offers "Play for 30 seconds" above the full game. It is an ordinary standard game with the current rules and a shorter clock, so it has its own label, never mixes with 120-second scores and never counts as a checkpoint. Its answers count towards the coach like any others.
-- **Until the coach has enough answers** (`needsCalibration`), home shows how far off it is instead of the calibration plan, and problems from the problem book once they are due. The results say how the score compares, show the misses and slowest answers that have a quicker first step, and offer smaller numbers to someone who is stuck. After that both screens are the usual ones.
+- **Until the coach has enough answers** (`needsCalibration`), home shows how far off it is instead of the calibration plan. On a later day it also shows up to two misses or slow answers from the last day, each with a quicker first step. The results say how the score compares, show the misses and slowest answers that have a quicker first step, and offer smaller numbers to someone who is stuck. After that both screens are the usual ones.
 - **Blocked storage.** If IndexedDB cannot be opened, home says that games will not be kept and still lets people play.
 
 ## iOS input design
