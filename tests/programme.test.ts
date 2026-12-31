@@ -6,6 +6,7 @@ import { account, byAssumption, difference, type Pair, regress, type Row, slopes
 import { NORMAL, seeded, standardSource } from "../src/core/generate";
 import type { SessionPlan } from "../src/core/types";
 import { buildCoach, recommend } from "../src/engine/coach";
+import { problemKey } from "../src/engine/deck";
 import { buildProfile } from "../src/engine/profile";
 import { ASSUMED, type Assumptions, Learner, person, type Person, playSession, REALISTIC } from "./learner";
 import { policy, train } from "./programme";
@@ -91,6 +92,31 @@ describe("simulated programme", () => {
 		expect(plans("noBook").every((x) => !x.repair && x.components.every((c) => c.skill !== "deck"))).toBe(true);
 		expect(plans("noFocus").every((x) => x.components.every((c) => c.role === "mixed" || c.role === "repair"))).toBe(true);
 		for (const key of ["noFocus", "halfFocus", "blindFocus"]) for (const x of plans(key)) expect(x.components.reduce((a, c) => a + c.weight, 0)).toBeCloseTo(1, 6);
+	});
+
+	it("asks the very same problem again only where a variant says so", () => {
+		const p = person(5);
+		const played = (key: string) => {
+			const r = train(p, policy(key), { days: 5, minutes: 10, daysPerWeek: 5 });
+			const builders = r.sessions.filter((s) => s.plan?.kind === "builder");
+			let again = 0;
+			let book = 0;
+			for (const s of builders) {
+				const keys = r.questions.filter((q) => q.sessionId === s.id).map(problemKey);
+				again += keys.length - new Set(keys).size;
+				book += s.plan!.repair!.filter((x) => keys.includes(problemKey(x))).length;
+			}
+			return { again: again / builders.length, book: book / builders.length };
+		};
+		const coach = played("coach");
+		expect(coach.again).toBeGreaterThan(3);
+		expect(coach.book).toBeGreaterThan(3);
+		for (const key of ["sibling", "siblingBook", "siblingNotTimes"]) {
+			const variant = played(key);
+			expect(variant.again, key).toBeLessThan(0.5);
+			if (key === "siblingBook") expect(variant.book, key).toBeLessThan(0.5);
+			else expect(variant.book, key).toBeGreaterThan(3);
+		}
 	});
 });
 

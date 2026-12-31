@@ -3,7 +3,7 @@ import { BUCKETS, bucketOf, bucketQuestion } from "../src/core/buckets";
 import { NORMAL, seeded, standardQuestion } from "../src/core/generate";
 import { firstStep, methodFor } from "../src/core/methods";
 import { makeQuestion } from "../src/core/skills";
-import type { Question, QuestionRecord, SessionRecord } from "../src/core/types";
+import type { Question, QuestionRecord, SessionPlan, SessionRecord } from "../src/core/types";
 import { buildCoach, recommend } from "../src/engine/coach";
 import { buildDeck, dueItems, problemKey } from "../src/engine/deck";
 import { coachInsights } from "../src/engine/insights";
@@ -382,6 +382,47 @@ describe("coach sessions", () => {
 		expect(at).toBeGreaterThanOrEqual(4);
 		expect(at).toBeLessThanOrEqual(8);
 		expect(asked.filter((k) => k === problemKey(missed))).toHaveLength(1);
+	});
+
+	it("can bring another problem of the same type in place of the exact one, which only simulations ask for", () => {
+		// One × problem from the book, then only additions without a carry: any other × is a re-ask.
+		const book = makeQuestion("mul", 12, 47);
+		const only: SessionPlan = { ...plan, repair: [book], blockedFraction: 0, components: [{ skill: "deck", weight: 1e9, role: "repair" }, { skill: "n.add.0", weight: 1, role: "mixed" }] };
+		const times = (sibling: SessionPlan["sibling"], missed: (nth: number) => boolean, seed: number) => {
+			const s = new Sampler({ ...only, sibling }, p, seeded(seed), c.pace);
+			const out: { i: number; q: Question }[] = [];
+			for (let i = 0; i < 60; i++) {
+				const q = s.next(i);
+				const wrong = q.op === "mul" && missed(out.length);
+				if (q.op === "mul") out.push({ i, q });
+				s.observe(rec(q, { idx: i, rtMs: Math.round(typicalMs(c.pace, q)), ...(wrong ? { firstTryCorrect: false, wrong: [1] } : {}) }));
+			}
+			return out;
+		};
+		const always = () => true;
+		const first = (nth: number) => nth === 0;
+		const distinct = (xs: { q: Question }[]) => new Set(xs.map((x) => problemKey(x.q))).size;
+		for (let seed = 1; seed <= 20; seed++) {
+			for (const [sibling, different] of [[undefined, 1], [{ retest: ["mul"] }, 4], [{ retest: ["add", "sub", "div"] }, 1]] as [SessionPlan["sibling"], number][]) {
+				const xs = times(sibling, always, seed);
+				// The miss and three re-asks, whichever kind they are, each four to six questions after the last.
+				expect(xs).toHaveLength(4);
+				expect(distinct(xs)).toBe(different);
+				expect(xs[0].q.text).toBe(book.text);
+				xs.slice(1).forEach((x, k) => expect(x.i - xs[k].i).toSatisfy((gap: number) => gap >= 4 && gap <= 6));
+				for (const { q } of xs) {
+					expect(bucketOf(q.op, q.a, q.b)).toBe("n.mul.12");
+					expect(Math.abs(Math.log(typicalMs(c.pace, q) / typicalMs(c.pace, book)))).toBeLessThan(0.15);
+				}
+				// Once it is right, it stops.
+				expect(times(sibling, first, seed)).toHaveLength(2);
+			}
+			// The book, and only for the operations named.
+			const [swapped] = times({ repair: ["mul"] }, () => false, seed);
+			expect(problemKey(swapped.q)).not.toBe(problemKey(book));
+			expect(bucketOf(swapped.q.op, swapped.q.a, swapped.q.b)).toBe("n.mul.12");
+			expect(times({ repair: ["add", "sub"] }, () => false, seed)[0].q.text).toBe(book.text);
+		}
 	});
 
 	it("move the pace target until about two in three are beaten", () => {

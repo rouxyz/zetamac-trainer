@@ -5,7 +5,7 @@
 import { BUCKETS, bucketOf, bucketQuestion, familyOf } from "../src/core/buckets";
 import { NORMAL, randInt, type Rng, seeded, standardSource } from "../src/core/generate";
 import { median, wilson } from "../src/core/stats";
-import type { PlanComponent, QuestionRecord, SessionPlan, SessionRecord } from "../src/core/types";
+import type { Op, PlanComponent, QuestionRecord, SessionPlan, SessionRecord } from "../src/core/types";
 import { type Coach, isStandardGame, recommend } from "../src/engine/coach";
 import { buildDeck, dueItems } from "../src/engine/deck";
 import { findLeaks } from "../src/engine/leaks";
@@ -61,6 +61,10 @@ const blindFocus = (plan: SessionPlan, rng: Rng): SessionPlan => {
 	};
 };
 
+const EVERY: readonly Op[] = ["add", "sub", "mul", "div"];
+/** Re-asks are another problem of the same type, and so are problems from the book for the operations in `repair`. */
+const siblings = (plan: SessionPlan, repair: readonly Op[]): SessionPlan => ({ ...plan, sibling: { retest: EVERY, repair } });
+
 export const POLICIES: readonly Policy[] = [
 	{ key: "plain", label: "Plain Normal games", source: "normal" },
 	{ key: "coach", label: "Coach as it is" },
@@ -75,6 +79,12 @@ export const POLICIES: readonly Policy[] = [
 	// Added after the planned results: the two parts that each cost a little, taken out together.
 	{ key: "helpersOnly", label: "Coach without targeting or book (added)", change: (p) => lessFocus(without(p, "repair"), 1) },
 	{ key: "best", label: "Greedy chooser (knows the true speeds)", source: "best" },
+	// Added later still: another problem of the same type in place of the very same one. Sessions take × and ÷ from
+	// the book first and hardly ever get to + and −, so the last of these plays almost exactly like the first. Only the
+	// exact problem clears the book, so in the second the same problems stay due and lend their types again and again.
+	{ key: "sibling", label: "Re-asks: another problem of the type", change: (p) => siblings(p, []) },
+	{ key: "siblingBook", label: "Re-asks and book: another of the type", change: (p) => siblings(p, EVERY) },
+	{ key: "siblingNotTimes", label: "Re-asks, and + − from the book: another", change: (p) => siblings(p, ["add", "sub"]) },
 ];
 export const policy = (key: string): Policy => {
 	const p = POLICIES.find((x) => x.key === key);

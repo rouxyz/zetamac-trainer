@@ -20,6 +20,8 @@ import { marginFor, type Rating, srtScore, updateRating } from "./rating";
 /** Questions between a miss and its re-ask: long enough to need recall, short enough to stay in the session. */
 const RETEST_GAP = 4;
 const MAX_RETESTS = 3;
+/** Problems of a type to pick the most similar one from, when a plan asks for siblings. */
+const SIBLINGS = 12;
 
 interface Retest {
 	q: Question;
@@ -32,6 +34,8 @@ export class Sampler {
 	private recentSkills: string[] = [];
 	private retests: Retest[] = [];
 	private retested = new Map<string, number>();
+	/** Every problem asked this session. */
+	private seen = new Set<string>();
 	private repair: Question[];
 	private examplesLeft: number;
 	private asked = 0;
@@ -108,13 +112,41 @@ export class Sampler {
 		return pool[Math.round((0.25 + 0.55 * this.progress(index)) * (pool.length - 1))];
 	}
 
+	/** Another problem of the same type, as close as possible in typical time, that this session has not asked and does not have waiting. */
+	private siblingOf(q: Question): Question {
+		const type = bucketOf(q.op, q.a, q.b);
+		if (type === null) return q;
+		const taken = new Set([...this.seen, ...[q, ...this.repair, ...this.retests.map((r) => r.q)].map(problemKey)]);
+		const hard = (x: Question) => (this.pace ? Math.log(typicalMs(this.pace, x)) : x.difficulty);
+		const pool: { x: Question; off: number }[] = [];
+		for (let i = 0; i < 20 * SIBLINGS && pool.length < SIBLINGS; i++) {
+			const x = bucketQuestion(type, this.rng);
+			if (!taken.has(problemKey(x))) pool.push({ x, off: Math.abs(hard(x) - hard(q)) });
+		}
+		return pool.length ? pool.reduce((a, b) => (b.off < a.off ? b : a)).x : q;
+	}
+
+	/** The problem to ask for one that was missed. A sibling takes over its count, so one miss never brings more than MAX_RETESTS questions. */
+	private retestOf(missed: Question): Question {
+		if (!this.plan.sibling?.retest?.includes(missed.op)) return missed;
+		const q = this.siblingOf(missed);
+		this.retested.set(problemKey(q), this.retested.get(problemKey(missed)) ?? 0);
+		return q;
+	}
+
+	/** The next problem from the book. */
+	private fromBook(): Question | null {
+		const q = this.repair.shift();
+		return q ? (this.plan.sibling?.repair?.includes(q.op) ? this.siblingOf(q) : q) : null;
+	}
+
 	next(index: number): Question {
 		this.asked = index;
 		const again = this.retests.findIndex((r) => r.at <= index);
-		if (again >= 0) return this.finish(this.retests.splice(again, 1)[0].q, "retest");
+		if (again >= 0) return this.finish(this.retestOf(this.retests.splice(again, 1)[0].q), "retest");
 		const skill = this.chooseComponent(index);
 		let q: Question | null = null;
-		if (skill === "deck") q = this.repair.shift() ?? null;
+		if (skill === "deck") q = this.fromBook();
 		else if (isBucket(skill)) q = this.fromBucket(skill, index);
 		else if (skill !== "mixed") q = skillQuestion(skill, this.rating(skill).value - marginFor(this.target(index)), this.rng, new Set(this.recent));
 		return this.finish(q ?? standardQuestion(NORMAL, this.rng), skill);
@@ -132,6 +164,7 @@ export class Sampler {
 				this.examplesLeft--;
 			}
 		}
+		this.seen.add(problemKey(q));
 		this.recent.push(q.text);
 		if (this.recent.length > 30) this.recent.shift();
 		this.recentSkills.push(skill);

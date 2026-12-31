@@ -6,6 +6,7 @@
 //   npm run simulate -- --full                       the whole plan below, over an hour
 //   npm run simulate -- --later                      the checks added afterwards, about 40 minutes
 //   npm run simulate -- --learners 200 --policies plain,coach,noFocus --world neutral
+//   npm run simulate -- --policies coach,sibling --set repeatValue=0.5,itemShare=0.1      everyone gets these values
 //   npm run simulate -- --export made-up.json --learner 7      a made-up backup file
 //
 // THE RULES, fixed before any coach was compared with anything (see the git history).
@@ -60,7 +61,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { median } from "../src/core/stats";
 import { makeBackup } from "../src/data/backup";
-import { ASSUMED, type Assumptions, type Fixed, type Person, person, type World } from "../tests/learner";
+import { ASSUMED, type Assumptions, type Fixed, type Person, person, PLAIN_ASSUMPTIONS, REALISTIC, type World } from "../tests/learner";
 import { POLICIES, policy, train } from "../tests/programme";
 
 export interface Row {
@@ -98,8 +99,23 @@ export const LATER: Record<string, { assumptions?: Partial<Assumptions>; fixed?:
 	"Answers at full hurry teach 30% less": { fixed: { hurriedValue: 0.7 } },
 };
 
+/** `--set repeatValue=0.5,itemShare=0.1`: one more check, with these values for everyone in place of their own. */
+function changes(check: string): { assumptions?: Partial<Assumptions>; fixed?: Partial<Fixed> } {
+	if (check in LATER) return LATER[check];
+	const assumptions: Record<string, number> = {};
+	const fixed: Record<string, number> = {};
+	for (const part of check.split(",")) {
+		const [key, value] = part.split("=");
+		if (!(key in PLAIN_ASSUMPTIONS || key in REALISTIC) || !value || !Number.isFinite(Number(value))) throw new Error(`Cannot set "${part}". There are: ${[...Object.keys(PLAIN_ASSUMPTIONS), ...Object.keys(REALISTIC)].join(", ")}.`);
+		(key in PLAIN_ASSUMPTIONS ? assumptions : fixed)[key] = Number(value);
+	}
+	return { assumptions, fixed };
+}
+
 const ADDED = "helpersOnly";
-const others = POLICIES.map((p) => p.key).filter((k) => k !== "plain" && k !== "coach" && k !== ADDED);
+/** Not part of either plan below: run them with `--policies`. */
+const SIBLINGS = ["sibling", "siblingBook", "siblingNotTimes"];
+const others = POLICIES.map((p) => p.key).filter((k) => k !== "plain" && k !== "coach" && k !== ADDED && !SIBLINGS.includes(k));
 const two = ["plain", "coach"];
 const LATER_JOBS: Job[] = [
 	...Object.keys(LATER).map((check): Job => ({ world: "varied", first: 1, learners: 150, policies: two, days: 28, check })),
@@ -334,8 +350,22 @@ export function report(rows: readonly Row[]): string {
 	};
 	detail("coach", "plain");
 	for (const p of variants) detail(p.key, "coach");
-	out.push(...later(rows));
+	out.push(...later(rows), ...withSettings(rows));
 	return out.join("\n").trimEnd();
+}
+
+/** Runs with `--set`: every way of practising beside the coach, on the same learners with the same values. */
+function withSettings(rows: readonly Row[]): string[] {
+	const checks = [...new Set(rows.flatMap((r) => (r.check === undefined || r.check in LATER ? [] : [r.check])))];
+	return checks.flatMap((c) => [
+		`With ${c} for everyone, minus the coach with the same:`,
+		...WORLDS.flatMap((w) =>
+			POLICIES.flatMap((p) => {
+				const d = p.key === "coach" ? null : difference(pairs(rows, p.key, "coach", w, c).map((x) => x.diff));
+				return d && d.n > 1 ? [`  ${p.label.padEnd(42)}${w.padEnd(9)}${text(d).padEnd(26)}median ${sign(d.median)}  better for ${(100 * d.better).toFixed(0)}% of ${d.n}`] : [];
+			}),
+		),
+	]);
 }
 
 /** The checks added afterwards, each beside the same learners without the change. */
@@ -366,8 +396,9 @@ function play(job: Job, shard: number, shards: number, done: (r: Row) => void): 
 		if (i % shards !== shard) continue;
 		const who = person(job.first + i, job.world);
 		if (job.check) {
-			Object.assign(who.assumptions, LATER[job.check].assumptions);
-			who.fixed = LATER[job.check].fixed;
+			const { assumptions, fixed } = changes(job.check);
+			Object.assign(who.assumptions, assumptions);
+			who.fixed = fixed;
 		}
 		for (const key of job.policies) {
 			const { questions: _, sessions: __, learner: ___, ...r } = train(who, policy(key), { days: job.days });
@@ -434,7 +465,9 @@ export async function main(args: string[]): Promise<number> {
 		rows = rows.concat(await playAll([...(from ? [] : LATER_BASE), ...LATER_JOBS], Number(opt("jobs") ?? 2)));
 	} else if (!from || opt("policies")) {
 		const policies = (opt("policies") ?? "plain,coach").split(",").map((k) => policy(k).key);
-		const one: Job = { world: (opt("world") as World) ?? "varied", first: Number(opt("first") ?? 1), learners: Number(opt("learners") ?? 90), policies, days };
+		const check = opt("set");
+		if (check) changes(check); // a wrong name stops here, before any work
+		const one: Job = { world: (opt("world") as World) ?? "varied", first: Number(opt("first") ?? 1), learners: Number(opt("learners") ?? 90), policies, days, ...(check ? { check } : {}) };
 		rows = rows.concat(await playAll(args.includes("--full") ? FULL : [one], Number(opt("jobs") ?? 2)));
 	}
 	const save = opt("save");

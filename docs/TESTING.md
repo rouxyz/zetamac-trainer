@@ -6,7 +6,7 @@
 
 To test two copies of the repository at once, give each its own ports: `APP_PORT=4183 ACCOUNTS_PORT=8809 npm run check`. A run with its own ports never reuses a server that is already running.
 
-**Unit tests: `tests/`, Vitest, 249 tests.**
+**Unit tests: `tests/`, Vitest, 251 tests.**
 
 | File | Covers |
 |---|---|

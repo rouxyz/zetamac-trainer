@@ -131,6 +131,11 @@ export interface SessionPlan {
 	repair?: { op: Op; a: number; b: number }[];
 	/** Re-ask anything missed or slow a few questions later. */
 	retest?: boolean;
+	/**
+	 * Operations for which a re-ask (`retest`) or a problem from the book (`repair`) is another problem of
+	 * the same type, about as hard, in place of the exact one. Only simulations set it, never the coach.
+	 */
+	sibling?: { retest?: readonly Op[]; repair?: readonly Op[] };
 	/** Show a pace target per question, starting at this multiple of the user's typical time. */
 	paceFactor?: number;
 	/** Show the first step of the method up front for this many focus questions. */
