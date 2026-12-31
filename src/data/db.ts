@@ -1,6 +1,7 @@
 // IndexedDB persistence: a tiny promise wrapper (no library). Local data is the
 // only source of truth. Writes use put() with stable ids, so retries are idempotent.
 
+import { asPlayed } from "../core/played";
 import type { QuestionRecord, SessionRecord } from "../core/types";
 
 const DB_NAME = "zetadrill";
@@ -83,7 +84,7 @@ export async function saveSession(session: SessionRecord, questions: readonly Qu
 export async function allSessions(): Promise<SessionRecord[]> {
 	const db = await openDb();
 	const rows = await req(db.transaction("sessions").objectStore("sessions").getAll());
-	return (rows as SessionRecord[]).sort((a, b) => a.endedAt - b.endedAt);
+	return (rows as SessionRecord[]).map(asPlayed).sort((a, b) => a.endedAt - b.endedAt);
 }
 
 export async function allQuestions(): Promise<QuestionRecord[]> {
@@ -102,7 +103,8 @@ export async function sessionQuestions(sessionId: string): Promise<QuestionRecor
 
 export async function getSession(id: string): Promise<SessionRecord | undefined> {
 	const db = await openDb();
-	return (await req(db.transaction("sessions").objectStore("sessions").get(id))) as SessionRecord | undefined;
+	const s = (await req(db.transaction("sessions").objectStore("sessions").get(id))) as SessionRecord | undefined;
+	return s && asPlayed(s);
 }
 
 /**

@@ -86,7 +86,10 @@ export interface SessionRecord {
 	/** Questions solved with at least one wrong entry first. */
 	withErrors: number;
 	wrongEntries: number;
+	/** Ended before its time or its questions were up, so the score says nothing. */
 	interrupted: boolean;
+	/** The app was left during it, and it was played on (absent if not). */
+	paused?: boolean;
 	/** Possible fatigue detected within the session (see engine/fatigue). */
 	fatigue: boolean;
 	settings: GameSettings | null;

@@ -281,7 +281,7 @@ describe("game engine", () => {
 		expect(g.input("4").kind).toBe("correct");
 		expect(g.records[0].rtMs).toBe(1500);
 		expect(g.records[0].reliable).toBe(false);
-		expect(g.interrupted).toBe(true);
+		expect(g.wasPaused).toBe(true);
 		g.markVisible();
 		c.advance(700);
 		g.input("4");

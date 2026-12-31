@@ -64,7 +64,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
 
 | Store | Key | Indexes | Contents |
 |---|---|---|---|
-| `sessions` | `id` (UUID; with `-<answers>` for part of a game) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted and fatigue flags, settings or plan. |
+| `sessions` | `id` (UUID; with `-<answers>` for part of a game) | `endedAt` | One `SessionRecord` per game: mode, label, score, attempted, errors, active time, interrupted, paused and fatigue flags, settings or plan. |
 | `questions` | `"<sessionId>:<idx>"` | `sessionId`, `shownAt` | One `QuestionRecord` per attempted question (see `ADAPTIVE_ENGINE.md` §1). |
 | `kv` | string | – | `settings`, `draft:<game id>` (answers of a game in progress), and with an account `account`, `owner`, `settingsAt` and `deletions`, plus `restored` after an import. `picture:home` and `picture:play` hold people's own pictures. Only `settings` goes into a backup file. |
 
@@ -87,6 +87,7 @@ e2e/                     Playwright: gameplay, timer, negatives, offline, adapti
   - the answers so far are written as a `draft`.
 
   If iOS kills the page, the next launch saves the draft as an interrupted session.
+- **Paused is not interrupted.** The clock stops and the question is hidden, so a game that is paused and then played to the end counts like any other, and History marks it "paused". Only a game that ended early is "interrupted", and left out of scores. Up to version 1.9.0 one pause was enough for that. `asPlayed()` (`src/core/played.ts`) puts those games right whenever they are read, going by the active time saved with them. What is stored does not change.
 - **Left, closed or killed mid-game.** A page that is going away cannot be relied on to save: WebKit drops database writes started at that moment, whether the player went back to another site, reloaded, or closed the tab. So the draft is also written during the game, soon after each answer: within 0.1 s for the first few, 1 s at 50 answers, 2 s at 100, and never more than 5 s. Answers given in that last moment can be lost; Chromium saves those too when the page is left. Going back *within* the app during a game changes the address but keeps the game.
 - **Two windows.** Each running game has a draft of its own. A window that opens cannot tell whether a draft's game is still on in another tab, so it recovers it either way: that tab may be killed later. The recovered part gets an id of its own (`<game id>-<answers>`), and is deleted in the transaction that saves the whole game. A saved game therefore never changes under its id, which syncing relies on.
 - **Saving.** When a game ends, it is saved with up to 3 retries. The results screen appears immediately and reports whether the save succeeded.

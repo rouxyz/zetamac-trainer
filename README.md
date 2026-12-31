@@ -41,7 +41,7 @@ A mental arithmetic trainer inspired by Zetamac. Play it at **https://rouxyz.git
 - Strengths and weaknesses: slow vs inaccurate, improving, stagnating, deteriorated.
 - Weekly and monthly reports.
 
-**History:** every game, question by question, with errors-only filter, comparison of two games, the recommendation used, and deletion.
+**History:** every game (one you paused and then finished counts like any other), question by question, with errors-only filter, comparison of two games, the recommendation used, and deletion.
 
 **Themes and your own pictures** (Settings → Appearance):
 - **Classic**, in dark or light, is how the app starts and how it always looked.

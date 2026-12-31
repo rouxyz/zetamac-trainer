@@ -62,7 +62,7 @@ export async function renderHistory(root: HTMLElement, sub?: string): Promise<vo
 					h(
 						"div",
 						null,
-						h("div", null, s.label, s.interrupted ? h("span", { class: "small muted" }, " · interrupted") : null),
+						h("div", null, s.label, s.interrupted || s.paused ? h("span", { class: "small muted" }, s.interrupted ? " · interrupted" : " · paused") : null),
 						h("div", { class: "small muted" }, `${fmtDate(s.endedAt)} · ${fmtPct(st.acc)} · ${fmtSec(st.med)}`),
 					),
 					h("div", { class: "num", style: "font-size:20px;font-weight:600" }, String(s.score)),
@@ -87,7 +87,7 @@ function sessionStats(s: SessionRecord, qs: QuestionRecord[]): [string, string][
 			const o = statsOf(qs.filter((q) => q.op === op));
 			return [OP_LABEL[op], o.n ? `${o.n} · ${fmtPct(o.acc)} · ${fmtSec(o.med)}` : "–"];
 		}),
-		["Flags", [s.interrupted ? "interrupted" : "", s.fatigue ? "possible fatigue" : ""].filter(Boolean).join(", ") || "–"],
+		["Flags", [s.interrupted ? "interrupted" : s.paused ? "paused" : "", s.fatigue ? "possible fatigue" : ""].filter(Boolean).join(", ") || "–"],
 	];
 }
 

@@ -6,7 +6,7 @@
 
 To test two copies of the repository at once, give each its own ports: `APP_PORT=4183 ACCOUNTS_PORT=8809 npm run check`. A run with its own ports never reuses a server that is already running.
 
-**Unit tests: `tests/`, Vitest, 243 tests.**
+**Unit tests: `tests/`, Vitest, 249 tests.**
 
 | File | Covers |
 |---|---|
@@ -39,6 +39,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 | `parts.test.ts` | **A second window during a game,** with an account: the part it recovers makes way for the whole game on every device, whenever a sync happens, and leaves nothing behind. |
 | `data.test.ts` | **IndexedDB** (fake-indexeddb): atomic, idempotent saves, also after the browser has closed the database; deleting one session; reset statistics vs reset all. |
 | | **Backup.** Export→import round trip; malformed, newer-version, tampered and orphaned files are rejected, and so are plans or game settings the app could not open; skill tags are recomputed. |
+| `played.test.ts` | **Paused games** that were played to the end count, also those that versions up to 1.9.0 marked as interrupted, on every device and from a backup; games that ended early do not. |
 | `looks.test.ts` | **How the app looks stays on the device:** changing it sends nothing and does not make these settings the newest, another device's do not replace it, and an unknown theme becomes Classic. |
 | | **Own pictures** are never in a backup file, a file cannot bring one, and clearing the device or resetting the app deletes them. |
 | | **Showing a score.** The soroban's beads, read back from the drawing, give every number from 0 to 999; every theme tells screen readers the same sentence, also before the first game. |
@@ -66,7 +67,7 @@ To test two copies of the repository at once, give each its own ports: `APP_PORT
 
 `e2e/ios.spec.ts` brings about what tends to go wrong on an iPhone, and runs in both browsers too:
 - **updates:** a new version is offered and loads with one tap, also when a second one arrives first; never on a first visit, never over a game;
-- **interruptions:** putting the app away pauses the game and one tap carries on; answers survive leaving for another site and the page being killed without warning, also with a game in each of two tabs; a game is saved although the connection to the storage was cut; a new day is noticed without a restart;
+- **interruptions:** putting the app away pauses the game and one tap carries on; a game paused and then finished counts like any other, one given up does not; answers survive leaving for another site and the page being killed without warning, also with a game in each of two tabs; a game is saved although the connection to the storage was cut; a new day is noticed without a restart;
 - **keyboard:** every way into a game focuses the answer box inside the tap itself; the game fits above the keyboard, also with the phone on its side; the ± key works by touch;
 - **older or restricted Safari:** the functions Safari 15.0 lacks are taken away, and all storage is blocked;
 - **export** through the share sheet.

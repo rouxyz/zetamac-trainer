@@ -356,6 +356,39 @@ test.describe("keyboard", () => {
 		await expect(page.locator("#overlay")).toContainText(/0\s*With errors/);
 	});
 
+	test("a game that is paused and then played to the end counts like any other", async ({ page }) => {
+		const turn = (state: string) =>
+			page.evaluate((s) => {
+				Object.defineProperty(document, "visibilityState", { configurable: true, get: () => s });
+				document.dispatchEvent(new Event("visibilitychange"));
+			}, state);
+		await page.clock.install();
+		await page.goto("/");
+		const play = page.getByRole("button", { name: "Play for 30 seconds" });
+		// One that is given up, for the difference. Its score is not one to beat.
+		await play.tap();
+		await answer(page, 3);
+		await page.getByRole("button", { name: "End game" }).click();
+		await expect(page.locator("#overlay")).toContainText("not kept for comparison");
+		await page.getByRole("button", { name: "Done" }).click();
+
+		await play.tap();
+		await answer(page, 1);
+		await turn("hidden");
+		await page.clock.fastForward(300_000);
+		await turn("visible");
+		await page.locator(".g-paused").tap();
+		await answer(page, 1, 1);
+		await page.clock.fastForward(31_000);
+		await expect(page.locator("#overlay")).toContainText("Your first score. That is the one to beat.");
+		await expect(page.locator("#overlay")).not.toContainText(/interrupted/i);
+		await page.getByRole("button", { name: "Done" }).click();
+		await expect(page.locator("#app")).toContainText("Your score to beat: 2");
+		await page.goto("/#/history");
+		await expect(page.locator("#app").getByRole("link", { name: "paused" })).toHaveText(/2$/);
+		await expect(page.locator("#app").getByRole("link", { name: "interrupted" })).toHaveText(/3$/);
+	});
+
 	for (const [name, width, height, visible] of [
 		["a small phone", 375, 553, 320],
 		["a phone on its side", 852, 340, 130],

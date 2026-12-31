@@ -51,7 +51,7 @@ export function questionTable(records: readonly QuestionRecord[], onlyWrong = fa
 			),
 		),
 		rows.some((r) => !r.reliable && r.rtMs !== null)
-			? h("p", { class: "small muted", style: "margin-top:6px" }, "* timing excluded from statistics (interrupted or over 30 s)")
+			? h("p", { class: "small muted", style: "margin-top:6px" }, "* timing excluded from statistics (paused or over 30 s)")
 			: null,
 	);
 }

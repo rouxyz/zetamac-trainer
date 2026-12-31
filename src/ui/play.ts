@@ -5,6 +5,7 @@
 import { Game } from "../core/game";
 import { NORMAL, seeded, standardSource } from "../core/generate";
 import { firstStep } from "../core/methods";
+import { playedInFull } from "../core/played";
 import type { GameSettings, Mode, Question, QuestionRecord, SessionPlan, SessionRecord } from "../core/types";
 import { deleteSession, kvAll, kvDelete, kvSet, saveSession, sessionIds } from "../data/db";
 import { fitPace } from "../engine/pace";
@@ -277,22 +278,25 @@ function saveDraftSoon(c: Playing): void {
 	}, Math.min(5000, c.game.records.length * 20));
 }
 
-function buildSession(game: Game, config: GameConfig, interrupted: boolean): SessionRecord {
+/** `early`: it was closed, or it is a draft. If its time was up by then, it still counts as finished. */
+function buildSession(game: Game, config: GameConfig, early: boolean): SessionRecord {
 	const records = game.records;
 	const pace = store.coach && store.coach.pace.n >= 60 ? store.coach.pace : fitPace(records);
 	const attempted = records.length;
+	const activeMs = Math.round(game.elapsedActiveMs());
 	return {
 		id: game.opts.sessionId,
 		mode: config.mode,
 		startedAt: game.startedAt,
 		endedAt: game.endedAt || Date.now(),
 		durationSec: config.durationSec,
-		activeMs: Math.round(game.elapsedActiveMs()),
+		activeMs,
 		score: game.score,
 		attempted,
 		withErrors: records.filter((r) => r.wrong.length > 0).length,
 		wrongEntries: records.reduce((a, r) => a + r.wrong.length, 0),
-		interrupted: interrupted || game.interrupted,
+		interrupted: early && !playedInFull({ durationSec: config.durationSec, activeMs, score: game.score, plan: config.plan }),
+		...(game.wasPaused ? { paused: true } : {}),
 		fatigue: detectFatigue(records, pace),
 		settings: config.settings,
 		plan: config.plan,
@@ -316,7 +320,7 @@ async function persist(session: SessionRecord, records: QuestionRecord[]): Promi
 	return false;
 }
 
-/** Quit (close button): ends the game; a game with answers is saved as interrupted. */
+/** Quit (close button): ends the game; one with answers is saved, as interrupted. */
 function quit(): void {
 	const c = current;
 	if (!c) return;

@@ -49,7 +49,8 @@ export class Game {
 	readonly records: QuestionRecord[] = [];
 	startedAt = 0;
 	endedAt = 0;
-	interrupted = false;
+	/** Paused at least once. That does not make it any less of a game: see played.ts. */
+	wasPaused = false;
 	private startMono = 0;
 	private deadline = 0;
 	private pausedAt = 0;
@@ -149,7 +150,7 @@ export class Game {
 		if (this.state !== "running") return;
 		this.state = "paused";
 		this.pausedAt = this.opts.now();
-		this.interrupted = true;
+		this.wasPaused = true;
 		if (this.live) this.live.interrupted = true;
 	}
 

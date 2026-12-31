@@ -189,7 +189,7 @@ export function sessionReport(
 	if (session.interrupted)
 		insights.push({
 			tone: "info",
-			text: "The session was ended early or interrupted, so it is left out of score comparisons. Timings of any question interrupted by leaving the app are excluded.",
+			text: "The session was ended early, so it is left out of score comparisons.",
 		});
 
 	const weak = [...after.skills.values()]
